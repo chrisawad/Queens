@@ -73,6 +73,7 @@ function gameEntry(fragment) {
 }
 
 async function checkMobileDirections(offer, system) {
+  assert.equal(await offer.getByRole('button', { name: 'Install app', exact: true }).count(), 0)
   const instructions = await offer.innerText()
   if (system === 'iOS') {
     assert.match(instructions, /Safari/i)
@@ -87,6 +88,16 @@ async function checkMobileDirections(offer, system) {
   const link = offer.getByLabel('Game link')
   if (!await link.isVisible()) await offer.getByText('Copy the game link', { exact: true }).click()
   assert.equal(await link.inputValue(), publicLink)
+}
+
+async function checkCompactOffer(offer) {
+  await offer.getByRole('button', { name: 'Install app', exact: true }).waitFor()
+  assert.ok(await offer.getByRole('heading', { name: 'Install Queens', exact: true }).isVisible())
+  const description = (await offer.locator('p').first().innerText()).trim()
+  assert.ok(description.length > 0 && description.split(/\s+/).length <= 25, 'a short explanation is visible')
+  assert.deepEqual(await offer.getByRole('button').allTextContents(), ['Install app', 'Not now'])
+  assert.equal(await offer.getByLabel('Game link').count(), 0)
+  assert.doesNotMatch(await offer.innerText(), /Installation help|Safari|Chrome|Add to Home Screen|Open in browser|Copy the game link/i)
 }
 
 for (const scenario of [
@@ -181,26 +192,32 @@ test('Dashboard with a verified installation of Queens suppresses the offer', as
   assert.equal(page.url(), entry)
 })
 
-test('Dashboard on Android keeps the manual directions alongside a native offer', async t => {
-  const context = await mobileContext(t, android, {})
-  const page = await context.newPage()
-  page.setDefaultTimeout(6000)
-  page.setDefaultNavigationTimeout(30000)
-  await page.goto(gameEntry('from=games-dashboard'))
-  const offer = page.getByRole('dialog', { name: 'Install Queens' })
-  await offer.waitFor()
-  await page.evaluate(() => {
-    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
-      prompt: async () => { window.nativePromptInvoked = true },
-      userChoice: Promise.resolve({ outcome: 'dismissed' }),
-    }))
+for (const outcome of ['dismissed', 'unavailable']) {
+  test('Dashboard on Android restores manual help after a compact deferred install offer is ' + outcome, async t => {
+    const context = await mobileContext(t, android, {})
+    const page = await context.newPage()
+    page.setDefaultTimeout(15000)
+    page.setDefaultNavigationTimeout(60000)
+    await page.goto(gameEntry('from=games-dashboard'))
+    const offer = page.getByRole('dialog', { name: 'Install Queens' })
+    await offer.waitFor()
+    await checkMobileDirections(offer, 'Android')
+    await page.evaluate(outcome => {
+      window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+        prompt: async () => {
+          window.nativePromptInvoked = true
+          if (outcome === 'unavailable') throw new DOMException('Unavailable', 'InvalidStateError')
+        },
+        userChoice: Promise.resolve({ outcome: 'dismissed' }),
+      }))
+    }, outcome)
+    await checkCompactOffer(offer)
+    await offer.getByRole('button', { name: 'Install app', exact: true }).click()
+    assert.equal(await page.evaluate(() => window.nativePromptInvoked), true)
+    await offer.getByText('Copy the game link', { exact: true }).waitFor()
+    await checkMobileDirections(offer, 'Android')
   })
-  const install = offer.getByRole('button', { name: 'Install app' })
-  await install.waitFor()
-  await checkMobileDirections(offer, 'Android')
-  await install.click()
-  assert.equal(await page.evaluate(() => window.nativePromptInvoked), true)
-})
+}
 
 test('returning through browser history offers installation again without interrupting ordinary refocus', async t => {
   // Playwright disables the back/forward cache by default. A normal reload
@@ -244,8 +261,8 @@ test('returning through browser history offers installation again without interr
   assert.equal(await cell.getAttribute('data-mark'), 'queen')
 })
 
-test('native installation failure preserves a deferred browser prompt for the next tap', async t => {
-  const context = await browser.newContext()
+test('Dashboard uses a compact navigator.install offer and preserves a deferred prompt for the next tap', async t => {
+  const context = await browser.newContext({ userAgent: android })
   t.after(() => context.close())
   await context.addInitScript(suppressBrowserPrompt)
   await context.addInitScript(() => {
@@ -257,10 +274,10 @@ test('native installation failure preserves a deferred browser prompt for the ne
     Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
   })
   const page = await context.newPage()
-  await page.goto(base)
+  await page.goto(gameEntry('from=games-dashboard'))
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   const install = offer.getByRole('button', { name: 'Install app' })
-  await offer.waitFor()
+  await checkCompactOffer(offer)
   await page.evaluate(() => {
     const deferred = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
       prompt: async () => { window.calls.push('deferred') },
@@ -270,10 +287,16 @@ test('native installation failure preserves a deferred browser prompt for the ne
   })
   await install.click()
   await offer.getByText('Installation canceled.', { exact: true }).waitFor()
+  assert.ok(await install.isVisible())
+  const help = offer.getByText('Installation help', { exact: true })
+  assert.equal(await offer.getByLabel('Game link').isVisible(), false)
+  await help.click()
+  await checkMobileDirections(offer.locator('details[open]'), 'Android')
+  await help.click()
   await install.click()
   await offer.getByText('Installation canceled. You can keep playing here.').waitFor()
   assert.deepEqual(await page.evaluate(() => window.calls), ['native', 'deferred'])
-  assert.equal(await install.count(), 0)
+  await checkMobileDirections(offer, 'Android')
   await offer.getByRole('button', { name: 'Not now' }).click()
   await page.locator('[data-index="0"]').click()
   assert.equal(await page.locator('[data-index="0"]').getAttribute('data-mark'), 'x')

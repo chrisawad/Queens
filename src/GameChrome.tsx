@@ -146,9 +146,13 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
       <h2 id="chrome-title">{panelTitles[panel]}</h2>
       {panel === 'install' && <>
         <p>Keep Queens on your home screen and play offline after your first visit.</p>
-        <InstallSteps />
-        {(install.canInstall || install.busy) && <button className="primary chrome-full" type="button" aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>}
-        <details className="install-copy"><summary>Copy the game link</summary><LinkCopy /></details>
+        {install.canInstall || install.busy ? <>
+          <button className="primary chrome-full" type="button" aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>
+          {install.message && <details className="install-copy"><summary>Installation help</summary><InstallSteps /><LinkCopy /></details>}
+        </> : <>
+          <InstallSteps />
+          <details className="install-copy"><summary>Copy the game link</summary><LinkCopy /></details>
+        </>}
         {install.message && <p role="status">{install.message}</p>}
         <button className="chrome-back" type="button" onClick={close}>Not now</button>
       </>}
