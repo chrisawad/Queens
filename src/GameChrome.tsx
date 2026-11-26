@@ -60,11 +60,11 @@ function InstallSteps() {
   const ua = navigator.userAgent
   const ios = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   if (ios) return <ol className="install-steps">
-    <li>Open Queens in Safari and tap <strong>Share</strong>.</li>
+    <li>If Queens opened inside another app, open the game link in <strong>Safari</strong>. Tap Safari’s <strong>Share</strong> button.</li>
     <li>Choose <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if offered, then tap <strong>Add</strong>.</li>
   </ol>
   if (/Android/i.test(ua)) return <ol className="install-steps">
-    <li>Open Queens in Chrome. Inside another app, choose <strong>Open in browser</strong> from its menu.</li>
+    <li>Open Queens in <strong>Chrome</strong>. Inside another app, choose <strong>Open in browser</strong> or copy the game link below and paste it into Chrome.</li>
     <li>In Chrome’s ⋮ menu, tap <strong>Install app</strong> or <strong>Add to Home screen</strong>, then confirm.</li>
   </ol>
   if (/Mac/.test(navigator.platform) && /Safari\//.test(ua) && !/Chrom(?:e|ium)\//.test(ua)) {
@@ -104,13 +104,13 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
       if (document.hidden) return
       if (panel === 'install') lastInstallOffer.current = install.visit
       const otherDialog = [...document.querySelectorAll('dialog[open]')].some(element => element !== dialog.current)
-      if (otherDialog) return
-      if (update.available && offeredUpdate.current !== update.available && (!panel || panel === 'install')) {
-        offeredUpdate.current = update.available
-        setPanel('update')
-      } else if (!panel && install.checked && !install.installed && lastInstallOffer.current !== install.visit) {
+      if (otherDialog || panel || !install.checked) return
+      if (!install.installed && lastInstallOffer.current !== install.visit) {
         lastInstallOffer.current = install.visit
         setPanel('install')
+      } else if (update.available && offeredUpdate.current !== update.available) {
+        offeredUpdate.current = update.available
+        setPanel('update')
       }
     }
     offer()
@@ -146,9 +146,9 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
       <h2 id="chrome-title">{panelTitles[panel]}</h2>
       {panel === 'install' && <>
         <p>Keep Queens on your home screen and play offline after your first visit.</p>
-        {install.canInstall || install.busy
-          ? <button className="primary chrome-full" type="button" aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>
-          : <><InstallSteps /><details className="install-copy"><summary>Copy the game link</summary><LinkCopy /></details></>}
+        <InstallSteps />
+        {(install.canInstall || install.busy) && <button className="primary chrome-full" type="button" aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>}
+        <details className="install-copy"><summary>Copy the game link</summary><LinkCopy /></details>
         {install.message && <p role="status">{install.message}</p>}
         <button className="chrome-back" type="button" onClick={close}>Not now</button>
       </>}

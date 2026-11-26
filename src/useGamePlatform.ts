@@ -10,21 +10,26 @@ type InstallNavigator = Navigator & {
   getInstalledRelatedApps?: () => Promise<{ platform: string; url?: string; id?: string }[]>
 }
 const nav = navigator as InstallNavigator
-const installKey = 'queens.installed.v1'
 const appDisplay = matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)')
-const appMode = () => appDisplay.matches || nav.standalone === true
 const appBase = new URL(import.meta.env.BASE_URL, document.baseURI)
+const manifestUrl = new URL('manifest.webmanifest', appBase).href
+const installCheckGraceMs = 750
 
-function installEvidence() {
-  try { return localStorage.getItem(installKey) } catch { return null }
+function dashboardLaunch(hash: string) {
+  return new URLSearchParams(hash.slice(1)).getAll('from').includes('games-dashboard')
 }
-function rememberedInstall() {
-  const evidence = installEvidence()
-  return evidence === 'yes' || evidence === 'listed'
+
+function inQueensWindow() {
+  if (window.top !== window.self || dashboardLaunch(location.hash)) return false
+  // A host may expose its own standalone mode inside a web view.
+  if (/\bwv\b|FBAN\/|FBAV\/|Instagram|MicroMessenger|\bLine\/|GSA\//i.test(nav.userAgent)) return false
+  const iosWebView = /AppleWebKit.*Mobile\//i.test(nav.userAgent) && !/Safari\//i.test(nav.userAgent)
+  if (iosWebView && nav.standalone !== true) return false
+  return appDisplay.matches || nav.standalone === true
 }
 
 export function useInstallation() {
-  const [installed, setInstalled] = useState(() => appMode() || rememberedInstall())
+  const [installed, setInstalled] = useState(inQueensWindow)
   const [checked, setChecked] = useState(false)
   const [visit, setVisit] = useState(0)
   const [prompt, setPrompt] = useState<InstallEvent | null>(null)
@@ -33,79 +38,75 @@ export function useInstallation() {
   const [preferDeferred, setPreferDeferred] = useState(false)
   const [message, setMessage] = useState('')
   const revision = useRef(0)
-  const eligible = useRef(false)
-  function remember(value: boolean, listed = false) {
-    if (value) eligible.current = false
-    setInstalled(value || appMode())
-    try {
-      if (value) localStorage.setItem(installKey, listed || installEvidence() === 'listed' ? 'listed' : 'yes')
-      else localStorage.removeItem(installKey)
-    } catch { /* Detection also works in memory. */ }
+  const installedThisVisit = useRef(false)
+  function confirmInstall() {
+    revision.current++
+    installedThisVisit.current = true
+    setInstalled(true)
+    setPrompt(null)
+    setChecked(true)
   }
   useEffect(() => {
     let active = true
+    // Give a responsive browser time to confirm installation. A stalled lookup
+    // or load event must still let the player see manual instructions.
+    const allowHelp = () => setChecked(true)
+    let helpTimer = window.setTimeout(allowHelp, installCheckGraceMs)
     async function check() {
       const current = ++revision.current
-      if (document.readyState !== 'complete') return
-      if (appMode()) {
-        remember(true)
+      if (inQueensWindow() || installedThisVisit.current) {
+        setInstalled(true)
         setChecked(true)
         return
       }
+      if (document.readyState !== 'complete') return
       let match: boolean | undefined
-      if (nav.getInstalledRelatedApps && window.isSecureContext) {
-        try {
+      try {
+        if (window.isSecureContext && nav.getInstalledRelatedApps) {
           const apps = await nav.getInstalledRelatedApps()
-          const manifest = new URL('manifest.webmanifest', appBase).href
-          match = apps.some(app => app.platform === 'webapp' && (app.id === appBase.href || app.url === manifest))
-        } catch { /* Some browsers expose this method only in the top-level document. */ }
-      }
+          match = apps.some(app => app.platform === 'webapp' && (app.id ? app.id === appBase.href : app.url === manifestUrl))
+        }
+      } catch { /* Embedded browsers may deny the current-install lookup. */ }
       if (!active || current !== revision.current) return
-      if (match) {
-        setPrompt(null)
-        remember(true, true)
-      } else if (eligible.current || (match === false && installEvidence() === 'listed')) {
-        // Some browsers expose this method but never list installed PWAs.
-        // A fresh eligibility event or a previously successful lookup confirms removal.
-        remember(false)
-      }
+      if (match !== undefined) setInstalled(match)
+      if (match) setPrompt(null)
       setChecked(true)
     }
     function capture(event: Event) {
       event.preventDefault()
-      if (appMode()) return
-      eligible.current = true
+      if (inQueensWindow()) return
+      installedThisVisit.current = false
       setPrompt(event as InstallEvent)
       // Chromium can offer its prompt even when it also lists an installed
       // app. Check the current listing before changing the offered UI.
       void check()
     }
-    function confirmed() {
-      revision.current++
-      remember(true)
-      setPrompt(null)
-      setChecked(true)
-    }
-    function sync(event: StorageEvent) {
-      if (event.key === installKey) setInstalled(rememberedInstall() || appMode())
-    }
-    function resumeVisit(event: PageTransitionEvent) {
-      if (!event.persisted) return
+    function newVisit() {
+      installedThisVisit.current = false
+      setInstalled(inQueensWindow())
       setChecked(false)
       setVisit(previous => previous + 1)
+      window.clearTimeout(helpTimer)
+      helpTimer = window.setTimeout(allowHelp, installCheckGraceMs)
       void check()
+    }
+    function resumeVisit(event: PageTransitionEvent) {
+      if (event.persisted) newVisit()
+    }
+    function changedHash(event: HashChangeEvent) {
+      if (dashboardLaunch(location.hash) && !dashboardLaunch(new URL(event.oldURL).hash)) newVisit()
     }
     const listeners = new AbortController()
     const opts = { signal: listeners.signal }
     window.addEventListener('beforeinstallprompt', capture, opts)
-    window.addEventListener('appinstalled', confirmed, opts)
-    window.addEventListener('storage', sync, opts)
+    window.addEventListener('appinstalled', confirmInstall, opts)
+    window.addEventListener('hashchange', changedHash, opts)
     window.addEventListener('focus', check, opts)
     window.addEventListener('load', check, opts)
     window.addEventListener('pageshow', resumeVisit, opts)
     appDisplay.addEventListener('change', check, opts)
     void check()
-    return () => { active = false; listeners.abort() }
+    return () => { active = false; window.clearTimeout(helpTimer); listeners.abort() }
   }, [])
   const native = !apiFailed && !(preferDeferred && prompt) && window.top === window.self && typeof nav.install === 'function'
   const canInstall = window.isSecureContext && (native || Boolean(prompt))
@@ -116,15 +117,13 @@ export function useInstallation() {
     try {
       if (native) {
         await nav.install!()
-        revision.current++
-        remember(true)
+        confirmInstall()
       } else if (prompt) {
         if (preferDeferred) setApiFailed(true)
         setPrompt(null)
         await prompt.prompt()
         if ((await prompt.userChoice).outcome === 'accepted') {
-          revision.current++
-          remember(true)
+          confirmInstall()
         }
         else setMessage('Installation canceled. You can keep playing here.')
       }
@@ -157,13 +156,16 @@ export function useGameUpdate(beforeUpdate: () => void) {
     location.reload()
   }
   useEffect(() => {
-    if (!import.meta.env.PROD || !window.isSecureContext || !navigator.serviceWorker) return
+    if (!import.meta.env.PROD || !window.isSecureContext) return
+    let serviceWorker: ServiceWorkerContainer
+    try { serviceWorker = navigator.serviceWorker } catch { return /* Blocked by the embedding browser. */ }
+    if (!serviceWorker) return
     const signals = new AbortController()
     const opts = { signal: signals.signal }
     let lastCheck = Date.now()
     function checkWaiting() {
       const reg = registration.current
-      if (reg?.waiting && navigator.serviceWorker.controller) setAvailable(reg.waiting)
+      if (reg?.waiting && serviceWorker.controller) setAvailable(reg.waiting)
     }
     function watch() {
       const worker = registration.current?.installing
@@ -178,14 +180,16 @@ export function useGameUpdate(beforeUpdate: () => void) {
         void reg.update().catch(() => {})
       }
     }
-    navigator.serviceWorker.addEventListener('controllerchange', reload, opts)
-    void navigator.serviceWorker.register(new URL('sw.js', appBase), { updateViaCache: 'none' }).then(reg => {
+    serviceWorker.addEventListener('controllerchange', reload, opts)
+    async function register() {
+      const reg = await serviceWorker.register(new URL('sw.js', appBase), { updateViaCache: 'none' })
       if (signals.signal.aborted) return
       registration.current = reg
       reg.addEventListener('updatefound', watch, opts)
       watch()
       if (reg.active && navigator.onLine && !reg.installing) void reg.update().catch(() => {})
-    }).catch(() => { /* An online game is still available if offline caching fails. */ })
+    }
+    void register().catch(() => { /* An online game is still available if offline caching fails. */ })
     document.addEventListener('visibilitychange', check, opts)
     window.addEventListener('focus', check, opts)
     window.addEventListener('pageshow', check, opts)

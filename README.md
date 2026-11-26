@@ -16,6 +16,8 @@ Tap or click a square to cycle through X, queen, and empty. With a keyboard, Tab
 
 Queens offers installation on each visit until the browser detects an installed copy. Once the first visit finishes caching, you can play and generate new boards offline. Use **Share** to send the game link. When a new version is ready, you can update immediately or finish your puzzle and apply the update later from **Settings**.
 
+Opening Queens from the Games Dashboard or an in-app browser shows instructions for installing it from Safari or Chrome. After dismissing the instructions, reopen them under **Settings → Install Queens**.
+
 ## Board generation
 
 The generator picks a seeded placement with a different column in each row and a gap between queens in adjacent rows. Each queen starts a different region. Regions grow into edge-adjacent squares, favoring compact shapes. A solver checks whether each addition opens a second solution and verifies the completed puzzle. The introductory seed has a single-square region. New Board chooses a fresh seed.

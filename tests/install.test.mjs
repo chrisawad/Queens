@@ -4,6 +4,11 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright-core'
 
 const base = new URL(process.env.QUEENS_URL || 'http://localhost:8085/').href
+const publicLink = 'https://queens.chrisawad.com/'
+const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'
+const android = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/148.0.0.0 Mobile Safari/537.36'
+const androidWebView = 'Mozilla/5.0 (Linux; Android 15; Pixel 7 Build/AP3A; wv) AppleWebKit/537.36 Version/4.0 Chrome/148.0.0.0 Mobile Safari/537.36'
 const executablePath = process.env.CHROMIUM_PATH || [
   '/usr/bin/chromium',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -21,6 +26,181 @@ function suppressBrowserPrompt() {
     }
   }, true)
 }
+
+async function mobileContext(t, userAgent, capabilities) {
+  const context = await browser.newContext({ userAgent, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  t.after(() => context.close())
+  await context.addInitScript(suppressBrowserPrompt)
+  await context.addInitScript(({ capabilities, appId }) => {
+    const { lookup, marker, standalone, displayMode, platform, worker } = capabilities
+    if (marker) localStorage.setItem('queens.installed.v1', marker)
+    if (platform) Object.defineProperty(navigator, 'platform', { value: platform })
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    Object.defineProperty(navigator, 'standalone', { value: standalone })
+    Object.defineProperty(navigator, 'install', { value: undefined })
+    if (worker === 'denied') {
+      Object.defineProperty(navigator, 'serviceWorker', {
+        get() { throw new DOMException('Service workers blocked by host', 'SecurityError') },
+      })
+    }
+    if (worker === 'pending') {
+      Object.defineProperty(navigator.serviceWorker, 'register', { value: () => new Promise(() => {}) })
+    }
+    if (displayMode) {
+      const matchMedia = window.matchMedia.bind(window)
+      window.matchMedia = query => {
+        const result = matchMedia(query)
+        if (query.includes('display-mode: standalone')) Object.defineProperty(result, 'matches', { value: true })
+        return result
+      }
+    }
+    Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: lookup && (async () => {
+      window.relatedLookupCalled = true
+      if (lookup === 'pending') return new Promise(() => {})
+      if (lookup === 'reject') throw new Error('Related app lookup unavailable')
+      if (lookup === 'queens') return [{ platform: 'webapp', id: appId }]
+      return [{ platform: 'webapp', id: new URL('/games-dashboard/', appId).href, url: new URL('manifest.webmanifest', appId).href }]
+    }) })
+  }, { capabilities, appId: base })
+  return context
+}
+
+function gameEntry(fragment) {
+  const entry = new URL(base)
+  entry.search = '?board=violet&round=2'
+  entry.hash = fragment
+  return entry.href
+}
+
+async function checkMobileDirections(offer, system) {
+  const instructions = await offer.innerText()
+  if (system === 'iOS') {
+    assert.match(instructions, /Safari/i)
+    assert.match(instructions, /Share[\s\S]*Add to Home Screen[\s\S]*\bAdd\b/i)
+  } else {
+    assert.match(instructions, /Open in browser/i)
+    assert.match(instructions, /copy[\s\S]*Chrome/i)
+    assert.match(instructions, /Chrome[\s\S]*menu/i)
+    assert.match(instructions, /Install app|Install Queens/i)
+    assert.match(instructions, /Add to Home screen/i)
+  }
+  const link = offer.getByLabel('Game link')
+  if (!await link.isVisible()) await offer.getByText('Copy the game link', { exact: true }).click()
+  assert.equal(await link.inputValue(), publicLink)
+}
+
+for (const scenario of [
+  {
+    name: 'Dashboard on iPhone with host standalone and cached yes',
+    system: 'iOS', ua: iphone, hash: 'from=games-dashboard', revisit: true,
+    api: { standalone: true, marker: 'yes' },
+  },
+  {
+    name: 'Dashboard on desktop-style iPad with a rejected lookup and blocked service workers',
+    system: 'iOS', ua: ipad, hash: 'tab=court&from=games-dashboard&color=mint',
+    api: { platform: 'MacIntel', displayMode: true, marker: 'listed', lookup: 'reject', worker: 'denied' },
+  },
+  {
+    name: 'Dashboard on Android with pending related app and service worker checks',
+    system: 'Android', ua: android, hash: 'from=games-dashboard',
+    api: { displayMode: true, marker: 'yes', lookup: 'pending', worker: 'pending' },
+  },
+  {
+    name: 'unmarked Android WebView listing a different installed web app',
+    system: 'Android', ua: androidWebView, hash: 'tab=court',
+    api: { displayMode: true, marker: 'listed', lookup: 'other' },
+  },
+  {
+    name: 'unmarked iPhone WebView without install APIs',
+    system: 'iOS', ua: iphone.replace(' Safari/604.1', ''), hash: 'tab=court',
+    api: { displayMode: true, marker: 'yes' },
+  },
+]) {
+  test(scenario.name + ' offers mobile install directions and keeps the entry URL', async t => {
+    const context = await mobileContext(t, scenario.ua, scenario.api)
+    const page = await context.newPage()
+    page.setDefaultTimeout(15000)
+    page.setDefaultNavigationTimeout(60000)
+    const entry = gameEntry(scenario.hash)
+    const failures = []
+    page.on('pageerror', error => failures.push(error.message))
+    page.on('requestfailed', request => failures.push(request.url() + ' ' + request.failure()?.errorText))
+    const offer = page.getByRole('dialog', { name: 'Install Queens' })
+    try {
+      const response = await page.goto(entry, { waitUntil: 'domcontentloaded' })
+      assert.equal(response.status(), 200)
+      await page.locator('[data-index="0"]').waitFor({ timeout: 60000 })
+      await page.waitForFunction(() => !document.hidden, undefined, { timeout: 60000 })
+      await offer.waitFor()
+    } catch (error) {
+      t.diagnostic(JSON.stringify({ failures, page: await page.evaluate(() => ({
+        location: location.href, readyState: document.readyState, hidden: document.hidden,
+        title: document.title, bundles: [...document.scripts].map(script => script.src).filter(Boolean),
+        board: document.querySelectorAll('.board-grid').length, cells: document.querySelectorAll('[data-index]').length,
+        dialogs: [...document.querySelectorAll('[role="dialog"], dialog[open]')].map(dialog => dialog.innerText.slice(0, 120)),
+      })) }))
+      throw error
+    }
+    await checkMobileDirections(offer, scenario.system)
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), publicLink)
+    assert.equal(page.url(), entry)
+    if (scenario.revisit) {
+      const dismiss = offer.getByRole('button', { name: 'Not now' })
+      await dismiss.click()
+      const cell = page.locator('[data-index="0"]')
+      await cell.click()
+      assert.equal(await cell.getAttribute('data-mark'), 'x')
+      await page.getByRole('button', { name: 'Settings' }).click()
+      await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
+      await checkMobileDirections(offer, scenario.system)
+      await dismiss.click()
+      await page.reload()
+      await dismiss.click()
+      assert.equal(await cell.getAttribute('data-mark'), 'x')
+      assert.equal(page.url(), entry)
+      await page.goto(gameEntry('tab=court'))
+      assert.equal(await offer.isVisible(), false)
+      const dashboardReturn = gameEntry('tab=court&from=games-dashboard&color=violet')
+      await page.goto(dashboardReturn)
+      await dismiss.click()
+      assert.equal(page.url(), dashboardReturn)
+    }
+  })
+}
+
+test('Dashboard with a verified installation of Queens suppresses the offer', async t => {
+  const context = await mobileContext(t, android, { lookup: 'queens' })
+  const page = await context.newPage()
+  const entry = gameEntry('from=games-dashboard')
+  await page.goto(entry)
+  await page.waitForFunction(() => window.relatedLookupCalled === true)
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await settings.waitFor()
+  assert.equal(await settings.getByRole('button', { name: 'Install Queens' }).count(), 0)
+  assert.equal(page.url(), entry)
+})
+
+test('Dashboard on Android keeps the manual directions alongside a native offer', async t => {
+  const context = await mobileContext(t, android, {})
+  const page = await context.newPage()
+  page.setDefaultTimeout(6000)
+  page.setDefaultNavigationTimeout(30000)
+  await page.goto(gameEntry('from=games-dashboard'))
+  const offer = page.getByRole('dialog', { name: 'Install Queens' })
+  await offer.waitFor()
+  await page.evaluate(() => {
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: async () => { window.nativePromptInvoked = true },
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    }))
+  })
+  const install = offer.getByRole('button', { name: 'Install app' })
+  await install.waitFor()
+  await checkMobileDirections(offer, 'Android')
+  await install.click()
+  assert.equal(await page.evaluate(() => window.nativePromptInvoked), true)
+})
 
 test('returning through browser history offers installation again without interrupting ordinary refocus', async t => {
   // Playwright disables the back/forward cache by default. A normal reload
@@ -100,14 +280,16 @@ test('native installation failure preserves a deferred browser prompt for the ne
 })
 
 for (const [platform, userAgent, instructions] of [
-  ['iOS', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', /Add to Home Screen/],
-  ['Android', 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/148.0.0.0 Mobile Safari/537.36', /Open in browser/],
+  ['iOS', iphone, /Add to Home Screen/i],
+  ['Android', android, /Open in browser/i],
 ]) {
   test('embedded ' + platform + ' launch offers working instructions and preserves gameplay', async t => {
     const context = await browser.newContext({ userAgent })
     t.after(() => context.close())
     await context.addInitScript(suppressBrowserPrompt)
     await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true })
+      localStorage.setItem('queens.installed.v1', 'listed')
       Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
       Object.defineProperty(navigator, 'install', { value: () => { throw new Error('Native install is unavailable in iframe') } })
     })
