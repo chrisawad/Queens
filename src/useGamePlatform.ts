@@ -88,6 +88,7 @@ export function useInstallation() {
       event.preventDefault()
       if (inQueensWindow()) return
       installedThisVisit.current = false
+      setMessage('')
       setPrompt(event as InstallEvent)
       // Chromium can offer its prompt even when it also lists an installed
       // app. Check the current listing before changing the offered UI.
@@ -149,7 +150,7 @@ export function useInstallation() {
       }
     } finally { setBusy(false) }
   }
-  return { installed, checked, visit, embedded: embeddedLaunch(), canInstall, busy, message, request }
+  return { installed, checked, visit, embedded: embeddedLaunch(), canInstall, busy, message, request, clearMessage: () => setMessage('') }
 }
 
 export function useGameUpdate(beforeUpdate: () => void) {

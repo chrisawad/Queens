@@ -138,6 +138,10 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
     visitPreferences = next
   }
   function close() { dialog.current?.close() }
+  function openInstall() {
+    install.clearMessage()
+    setPanel('install')
+  }
   return <>
     <button type="button" className="chrome-tool" aria-label="Share" title="Share" onClick={share}><ToolbarIcon name="share" /></button>
     <button type="button" className="chrome-tool" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setPanel('settings')}><ToolbarIcon name="settings" /></button>
@@ -147,11 +151,11 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
       <h2 id="chrome-title">{panelTitles[panel]}</h2>
       {panel === 'install' && <>
         <p id="install-description">Keep Queens on your home screen and play offline after your first visit.</p>
-        {(!nativeInstall || install.embedded) && <>
+        {!nativeInstall && <>
           <InstallSteps embedded={install.embedded} />
           <details className="install-copy" open={install.embedded}><summary>Copy the game link</summary><LinkCopy /></details>
         </>}
-        {nativeInstall && <button className="primary chrome-full" type="button" autoFocus={!install.embedded} aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>}
+        {nativeInstall && <button className="primary chrome-full" type="button" autoFocus aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>}
         {install.message && <p role="status">{install.message}</p>}
         <button className="chrome-back" type="button" onClick={close}>Not now</button>
       </>}
@@ -172,7 +176,7 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
           </div>
         </div>
         <div className="settings-actions">
-          {!install.installed && <button className="chrome-full" onClick={() => setPanel('install')}><ToolbarIcon name="download" />Install Queens</button>}
+          {!install.installed && <button className="chrome-full" onClick={openInstall}><ToolbarIcon name="download" />Install Queens</button>}
           {update.available && <button className="chrome-full" onClick={() => setPanel('update')}>Update available</button>}
           <button type="button" className="primary chrome-full" onClick={close}>Done</button>
         </div>

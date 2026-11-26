@@ -73,11 +73,13 @@ function gameEntry(fragment) {
 }
 
 const installDescription = 'Keep Queens on your home screen and play offline after your first visit.'
+const canceled = 'Installation canceled. You can keep playing here.'
+const unavailable = 'The installer could not open. Try again or use your browser’s install menu.'
 
-async function checkMobileDirections(offer, system, { embedded = true, native = false } = {}) {
+async function checkMobileDirections(offer, system, { embedded = true } = {}) {
   await offer.getByRole('heading', { name: 'Install Queens', exact: true }).waitFor()
   assert.ok(await offer.getByText(installDescription, { exact: true }).isVisible())
-  assert.equal(await offer.getByRole('button', { name: 'Install app', exact: true }).isVisible(), native)
+  assert.equal(await offer.getByRole('button', { name: 'Install app', exact: true }).count(), 0)
   const steps = system === 'iOS' ? [
     embedded ? 'Use Open in Safari in this window’s menu, or copy the game link below and open it in Safari. Tap Share.'
       : 'Open Queens in Safari and tap Share.',
@@ -98,13 +100,24 @@ async function checkMobileDirections(offer, system, { embedded = true, native = 
   if (!embedded) await summary.click()
 }
 
-async function checkCompactOffer(offer) {
-  await offer.getByRole('button', { name: 'Install app', exact: true }).waitFor()
+async function checkCompactOffer(offer, { busy = false, message = '' } = {}) {
+  const action = busy ? 'Installing…' : 'Install app'
+  const button = offer.getByRole('button', { name: action, exact: true })
+  await button.waitFor()
+  assert.equal(await button.isDisabled(), busy)
   assert.ok(await offer.getByRole('heading', { name: 'Install Queens', exact: true }).isVisible())
   assert.ok(await offer.getByText(installDescription, { exact: true }).isVisible())
-  assert.deepEqual(await offer.getByRole('button').allTextContents(), ['Install app', 'Not now'])
+  assert.deepEqual(await offer.getByRole('button').allTextContents(), [action, 'Not now'])
   assert.equal(await offer.getByLabel('Game link').count(), 0)
+  assert.equal(await offer.locator('details, ol').count(), 0)
+  assert.deepEqual((await offer.getByRole('status').allTextContents()).filter(Boolean), message ? [message] : [])
   assert.doesNotMatch(await offer.innerText(), /Installation help|Safari|Chrome|Add to Home Screen|Open in browser|Copy the game link/i)
+}
+
+async function reopenFromSettings(page, offer) {
+  await offer.getByRole('button', { name: 'Not now' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
 }
 
 for (const scenario of [
@@ -266,7 +279,7 @@ for (const [name, userAgent, instructions] of [
 }
 
 for (const outcome of ['dismissed', 'unavailable']) {
-  test('Dashboard on Android keeps manual help when a deferred install offer is ' + outcome, async t => {
+  test('Dashboard switches to the compact deferred offer and restores manual help when it is ' + outcome, async t => {
     const context = await mobileContext(t, android, {})
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
@@ -279,19 +292,72 @@ for (const outcome of ['dismissed', 'unavailable']) {
       window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
         prompt: async () => {
           window.nativePromptInvoked = true
+          await new Promise(resolve => { window.releaseInstaller = resolve })
           if (outcome === 'unavailable') throw new DOMException('Unavailable', 'InvalidStateError')
         },
         userChoice: Promise.resolve({ outcome: 'dismissed' }),
       }))
     }, outcome)
-    await offer.getByRole('button', { name: 'Install app', exact: true }).waitFor()
-    await checkMobileDirections(offer, 'Android', { native: true })
+    await checkCompactOffer(offer)
+    await reopenFromSettings(page, offer)
+    await checkCompactOffer(offer)
     await offer.getByRole('button', { name: 'Install app', exact: true }).click()
+    await checkCompactOffer(offer, { busy: true })
     assert.equal(await page.evaluate(() => window.nativePromptInvoked), true)
-    const message = outcome === 'dismissed' ? 'Installation canceled. You can keep playing here.'
-      : 'The installer could not open. Try again or use your browser’s install menu.'
+    await page.evaluate(() => window.releaseInstaller())
+    const message = outcome === 'dismissed' ? canceled : unavailable
     await offer.getByText(message, { exact: true }).waitFor()
     await checkMobileDirections(offer, 'Android')
+    await reopenFromSettings(page, offer)
+    await checkMobileDirections(offer, 'Android')
+  })
+}
+
+for (const errorName of ['AbortError', 'NotAllowedError']) {
+  test('embedded navigator.install handles ' + errorName + ' according to the remaining installer capability', async t => {
+    const context = await browser.newContext({ userAgent: androidWebView })
+    t.after(() => context.close())
+    await context.addInitScript(suppressBrowserPrompt)
+    await context.addInitScript(errorName => {
+      window.installAttempts = 0
+      Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
+      Object.defineProperty(navigator, 'install', { value: async () => {
+        if (++window.installAttempts > 1) return
+        await new Promise(resolve => { window.releaseInstaller = resolve })
+        throw new DOMException('Browser installer rejected the request', errorName)
+      } })
+    }, errorName)
+    const page = await context.newPage()
+    await page.goto(gameEntry('from=games-dashboard'))
+    const offer = page.getByRole('dialog', { name: 'Install Queens' })
+    const install = offer.getByRole('button', { name: 'Install app', exact: true })
+    await checkCompactOffer(offer)
+    await install.click()
+    await checkCompactOffer(offer, { busy: true })
+    await page.evaluate(() => window.releaseInstaller())
+    if (errorName === 'AbortError') {
+      await offer.getByText(canceled, { exact: true }).waitFor()
+      await checkCompactOffer(offer, { message: canceled })
+      await reopenFromSettings(page, offer)
+      await checkCompactOffer(offer)
+      await install.click()
+      await offer.waitFor({ state: 'hidden' })
+      assert.equal(await page.evaluate(() => window.installAttempts), 2)
+    } else {
+      await offer.getByText(unavailable, { exact: true }).waitFor()
+      await checkMobileDirections(offer, 'Android')
+      await page.evaluate(() => {
+        window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+          prompt: async () => { window.deferredInstallerCalled = true },
+          userChoice: Promise.resolve({ outcome: 'accepted' }),
+        }))
+      })
+      await checkCompactOffer(offer)
+      await install.click()
+      await offer.waitFor({ state: 'hidden' })
+      assert.equal(await page.evaluate(() => window.deferredInstallerCalled), true)
+      assert.equal(await page.evaluate(() => window.installAttempts), 1)
+    }
   })
 }
 
@@ -368,10 +434,10 @@ test('a regular browser uses a compact native offer and preserves a deferred pro
     window.dispatchEvent(deferred)
   })
   await install.click()
-  await offer.getByText('Installation canceled. You can keep playing here.', { exact: true }).waitFor()
-  await checkCompactOffer(offer)
+  await offer.getByText(canceled, { exact: true }).waitFor()
+  await checkCompactOffer(offer, { message: canceled })
   await install.click()
-  await offer.getByText('Installation canceled. You can keep playing here.').waitFor()
+  await offer.getByText(canceled, { exact: true }).waitFor()
   assert.deepEqual(await page.evaluate(() => window.calls), ['native', 'deferred'])
   await checkMobileDirections(offer, 'Android', { embedded: false })
   await offer.getByRole('button', { name: 'Not now' }).click()
