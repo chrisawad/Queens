@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import { Crown } from './Icons'
-import { useGameUpdate, useInstallation } from './useGamePlatform'
+import { appleMobile, useGameUpdate, useInstallation } from './useGamePlatform'
 import './game-chrome.css'
 
 type Panel = 'install' | 'settings' | 'share' | 'update'
@@ -48,7 +48,7 @@ function LinkCopy() {
     } catch {
       input.current?.focus()
       input.current?.select()
-      setStatus('Link selected. Use your device’s Copy command.')
+      setStatus('Use your device’s Copy command to copy the selected link.')
     }
   }
   return <div className="game-link-copy"><div><input ref={input} readOnly aria-label="Game link" value={gameUrl} onFocus={event => event.currentTarget.select()} />
@@ -56,24 +56,24 @@ function LinkCopy() {
     <span role="status">{status}</span></div>
 }
 
-function InstallSteps() {
+function InstallSteps({ embedded }: { embedded: boolean }) {
   const ua = navigator.userAgent
-  const ios = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  if (ios) return <ol className="install-steps">
-    <li>If Queens opened inside another app, open the game link in <strong>Safari</strong>. Tap Safari’s <strong>Share</strong> button.</li>
+  const gameName = window.isSecureContext ? 'Queens' : <a href={gameUrl}>Queens</a>
+  if (appleMobile) return <ol className="install-steps">
+    <li>{embedded ? <>Use <strong>Open in Safari</strong> in this window’s menu, or copy the game link below and open it in Safari. Tap <strong>Share</strong>.</>
+      : <>Open {gameName} in Safari and tap <strong>Share</strong>.</>}</li>
     <li>Choose <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if offered, then tap <strong>Add</strong>.</li>
   </ol>
   if (/Android/i.test(ua)) return <ol className="install-steps">
-    <li>Open Queens in <strong>Chrome</strong>. Inside another app, choose <strong>Open in browser</strong> or copy the game link below and paste it into Chrome.</li>
-    <li>In Chrome’s ⋮ menu, tap <strong>Install app</strong> or <strong>Add to Home screen</strong>, then confirm.</li>
+    <li>{embedded ? <>Choose <strong>Open in Chrome</strong> in this window’s menu, or copy the game link below and open it in Chrome.</>
+      : <>Open {gameName} in Chrome.</>}</li>
+    <li>Tap Chrome’s <strong>⋮ menu</strong>, choose <strong>Install app</strong> or <strong>Add to Home screen</strong>, and follow the prompt.</li>
   </ol>
-  if (/Mac/.test(navigator.platform) && /Safari\//.test(ua) && !/Chrom(?:e|ium)\//.test(ua)) {
-    return <p className="install-steps">In Safari’s <strong>File</strong> menu, choose <strong>Add to Dock</strong>, then <strong>Add</strong>.</p>
+  if (!window.isSecureContext) return <p className="install-steps">To install from this preview, open <a href={gameUrl}>Queens over HTTPS</a>.</p>
+  if (/Macintosh/.test(ua) && /Version\/.*Safari\//.test(ua)) {
+    return <p className="install-steps">In Safari, choose <strong>File → Add to Dock</strong>, then select <strong>Add</strong>.</p>
   }
-  return <ol className="install-steps">
-    <li>Open Queens in Chrome or Edge.</li>
-    <li>Choose the install icon in the address bar. In Chrome’s menu, you can also choose <strong>Cast, save, and share → Install page as app</strong>.</li>
-  </ol>
+  return <p className="install-steps">Open Queens in Chrome or Edge and choose the <strong>install option</strong> in the address bar or browser menu.</p>
 }
 
 interface ChromeProps {
@@ -91,6 +91,7 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
   const dialog = useRef<HTMLDialogElement>(null)
   const lastInstallOffer = useRef<number | null>(null)
   const offeredUpdate = useRef<ServiceWorker | null>(null)
+  const nativeInstall = install.canInstall || install.busy
   const visible = panel !== null
   useEffect(() => { onDialogChange(visible) }, [visible, onDialogChange])
   useEffect(() => {
@@ -140,19 +141,17 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
   return <>
     <button type="button" className="chrome-tool" aria-label="Share" title="Share" onClick={share}><ToolbarIcon name="share" /></button>
     <button type="button" className="chrome-tool" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setPanel('settings')}><ToolbarIcon name="settings" /></button>
-    {panel && <dialog className="game-chrome-dialog" ref={dialog} aria-labelledby="chrome-title" onClose={() => setPanel(null)}
+    {panel && <dialog className="game-chrome-dialog" ref={dialog} aria-labelledby="chrome-title" aria-describedby={panel === 'install' ? 'install-description' : undefined} onClose={() => setPanel(null)}
       onCancel={event => { if (update.busy && panel === 'update') event.preventDefault() }}>
       <span className="chrome-emblem">{panel === 'install' ? <Crown gold /> : <ToolbarIcon name={panel === 'update' ? 'download' : panel} />}</span>
       <h2 id="chrome-title">{panelTitles[panel]}</h2>
       {panel === 'install' && <>
-        <p>Keep Queens on your home screen and play offline after your first visit.</p>
-        {install.canInstall || install.busy ? <>
-          <button className="primary chrome-full" type="button" aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>
-          {install.message && <details className="install-copy"><summary>Installation help</summary><InstallSteps /><LinkCopy /></details>}
-        </> : <>
-          <InstallSteps />
-          <details className="install-copy"><summary>Copy the game link</summary><LinkCopy /></details>
+        <p id="install-description">Keep Queens on your home screen and play offline after your first visit.</p>
+        {(!nativeInstall || install.embedded) && <>
+          <InstallSteps embedded={install.embedded} />
+          <details className="install-copy" open={install.embedded}><summary>Copy the game link</summary><LinkCopy /></details>
         </>}
+        {nativeInstall && <button className="primary chrome-full" type="button" autoFocus={!install.embedded} aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>}
         {install.message && <p role="status">{install.message}</p>}
         <button className="chrome-back" type="button" onClick={close}>Not now</button>
       </>}

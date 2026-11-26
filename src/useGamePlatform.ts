@@ -14,18 +14,30 @@ const appDisplay = matchMedia('(display-mode: standalone), (display-mode: minima
 const appBase = new URL(import.meta.env.BASE_URL, document.baseURI)
 const manifestUrl = new URL('manifest.webmanifest', appBase).href
 const installCheckGraceMs = 750
+const canceledMessage = 'Installation canceled. You can keep playing here.'
+export const appleMobile = /iPhone|iPad|iPod/i.test(nav.userAgent)
+  || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
+const referrer = document.referrer ? new URL(document.referrer) : null
+const dashboardReferrer = referrer?.hostname === 'games.chrisawad.com'
+  || (referrer?.hostname === 'chrisawad.github.io' && /^\/Games-Dashboard(?:\/|$)/i.test(referrer.pathname))
+const androidAppReferrer = /Android/i.test(nav.userAgent) && referrer?.protocol === 'android-app:'
+  && !referrer.hostname.startsWith('org.chromium.webapk.')
 
 function dashboardLaunch(hash: string) {
   return new URLSearchParams(hash.slice(1)).getAll('from').includes('games-dashboard')
 }
 
+function embeddedLaunch() {
+  if (window.top !== window.self || dashboardLaunch(location.hash) || dashboardReferrer || androidAppReferrer) return true
+  const ua = nav.userAgent
+  if (/\bwv\b|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|\bLine\/|LinkedInApp|GSA\/|Snapchat|TikTok|BytedanceWebview|Pinterest|Twitter for/i.test(ua)) return true
+  if (/Android/i.test(ua) && /Version\/4\.0.*Chrome\//i.test(ua)) return true
+  // An iOS Home Screen app may also omit the Safari product token.
+  return appleMobile && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua) && nav.standalone !== true
+}
+
 function inQueensWindow() {
-  if (window.top !== window.self || dashboardLaunch(location.hash)) return false
-  // A host may expose its own standalone mode inside a web view.
-  if (/\bwv\b|FBAN\/|FBAV\/|Instagram|MicroMessenger|\bLine\/|GSA\//i.test(nav.userAgent)) return false
-  const iosWebView = /AppleWebKit.*Mobile\//i.test(nav.userAgent) && !/Safari\//i.test(nav.userAgent)
-  if (iosWebView && nav.standalone !== true) return false
-  return appDisplay.matches || nav.standalone === true
+  return !embeddedLaunch() && (appDisplay.matches || nav.standalone === true)
 }
 
 export function useInstallation() {
@@ -84,6 +96,7 @@ export function useInstallation() {
     function newVisit() {
       installedThisVisit.current = false
       setInstalled(inQueensWindow())
+      setMessage('')
       setChecked(false)
       setVisit(previous => previous + 1)
       window.clearTimeout(helpTimer)
@@ -125,18 +138,18 @@ export function useInstallation() {
         if ((await prompt.userChoice).outcome === 'accepted') {
           confirmInstall()
         }
-        else setMessage('Installation canceled. You can keep playing here.')
+        else setMessage(canceledMessage)
       }
     } catch (error) {
       if (native) setPreferDeferred(true)
-      if (error instanceof DOMException && error.name === 'AbortError') setMessage('Installation canceled.')
+      if (error instanceof DOMException && error.name === 'AbortError') setMessage(canceledMessage)
       else {
         setApiFailed(true)
-        setMessage(native && prompt ? 'Tap Install app to try the browser prompt.' : 'Installation didn’t finish. You can also use your browser menu.')
+        setMessage('The installer could not open. Try again or use your browser’s install menu.')
       }
     } finally { setBusy(false) }
   }
-  return { installed, checked, visit, canInstall, busy, message, request }
+  return { installed, checked, visit, embedded: embeddedLaunch(), canInstall, busy, message, request }
 }
 
 export function useGameUpdate(beforeUpdate: () => void) {

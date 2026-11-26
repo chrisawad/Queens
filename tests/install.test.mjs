@@ -72,29 +72,36 @@ function gameEntry(fragment) {
   return entry.href
 }
 
-async function checkMobileDirections(offer, system) {
-  assert.equal(await offer.getByRole('button', { name: 'Install app', exact: true }).count(), 0)
-  const instructions = await offer.innerText()
-  if (system === 'iOS') {
-    assert.match(instructions, /Safari/i)
-    assert.match(instructions, /Share[\s\S]*Add to Home Screen[\s\S]*\bAdd\b/i)
-  } else {
-    assert.match(instructions, /Open in browser/i)
-    assert.match(instructions, /copy[\s\S]*Chrome/i)
-    assert.match(instructions, /Chrome[\s\S]*menu/i)
-    assert.match(instructions, /Install app|Install Queens/i)
-    assert.match(instructions, /Add to Home screen/i)
-  }
+const installDescription = 'Keep Queens on your home screen and play offline after your first visit.'
+
+async function checkMobileDirections(offer, system, { embedded = true, native = false } = {}) {
+  await offer.getByRole('heading', { name: 'Install Queens', exact: true }).waitFor()
+  assert.ok(await offer.getByText(installDescription, { exact: true }).isVisible())
+  assert.equal(await offer.getByRole('button', { name: 'Install app', exact: true }).isVisible(), native)
+  const steps = system === 'iOS' ? [
+    embedded ? 'Use Open in Safari in this window’s menu, or copy the game link below and open it in Safari. Tap Share.'
+      : 'Open Queens in Safari and tap Share.',
+    'Choose Add to Home Screen. Turn on Open as Web App if offered, then tap Add.',
+  ] : [
+    embedded ? 'Choose Open in Chrome in this window’s menu, or copy the game link below and open it in Chrome.'
+      : 'Open Queens in Chrome.',
+    'Tap Chrome’s ⋮ menu, choose Install app or Add to Home screen, and follow the prompt.',
+  ]
+  assert.deepEqual(await offer.getByRole('listitem').allTextContents(), steps)
+  const summary = offer.getByText('Copy the game link', { exact: true })
+  assert.ok(await summary.isVisible())
   const link = offer.getByLabel('Game link')
-  if (!await link.isVisible()) await offer.getByText('Copy the game link', { exact: true }).click()
+  assert.equal(await link.isVisible(), embedded)
+  if (!embedded) await summary.click()
   assert.equal(await link.inputValue(), publicLink)
+  assert.ok(await offer.getByRole('button', { name: 'Copy link', exact: true }).isVisible())
+  if (!embedded) await summary.click()
 }
 
 async function checkCompactOffer(offer) {
   await offer.getByRole('button', { name: 'Install app', exact: true }).waitFor()
   assert.ok(await offer.getByRole('heading', { name: 'Install Queens', exact: true }).isVisible())
-  const description = (await offer.locator('p').first().innerText()).trim()
-  assert.ok(description.length > 0 && description.split(/\s+/).length <= 25, 'a short explanation is visible')
+  assert.ok(await offer.getByText(installDescription, { exact: true }).isVisible())
   assert.deepEqual(await offer.getByRole('button').allTextContents(), ['Install app', 'Not now'])
   assert.equal(await offer.getByLabel('Game link').count(), 0)
   assert.doesNotMatch(await offer.innerText(), /Installation help|Safari|Chrome|Add to Home Screen|Open in browser|Copy the game link/i)
@@ -110,6 +117,11 @@ for (const scenario of [
     name: 'Dashboard on desktop-style iPad with a rejected lookup and blocked service workers',
     system: 'iOS', ua: ipad, hash: 'tab=court&from=games-dashboard&color=mint',
     api: { platform: 'MacIntel', displayMode: true, marker: 'listed', lookup: 'reject', worker: 'denied' },
+  },
+  {
+    name: 'unmarked iPhone launch referred by the Dashboard with host standalone mode',
+    system: 'iOS', ua: iphone, hash: 'tab=court', referer: 'https://games.chrisawad.com/',
+    api: { standalone: true, marker: 'listed' },
   },
   {
     name: 'Dashboard on Android with pending related app and service worker checks',
@@ -138,7 +150,7 @@ for (const scenario of [
     page.on('requestfailed', request => failures.push(request.url() + ' ' + request.failure()?.errorText))
     const offer = page.getByRole('dialog', { name: 'Install Queens' })
     try {
-      const response = await page.goto(entry, { waitUntil: 'domcontentloaded' })
+      const response = await page.goto(entry, { waitUntil: 'domcontentloaded', referer: scenario.referer })
       assert.equal(response.status(), 200)
       await page.locator('[data-index="0"]').waitFor({ timeout: 60000 })
       await page.waitForFunction(() => !document.hidden, undefined, { timeout: 60000 })
@@ -167,12 +179,17 @@ for (const scenario of [
       await dismiss.click()
       await page.reload()
       await dismiss.click()
+      await cell.click()
+      assert.equal(await cell.getAttribute('data-mark'), 'queen')
+      await page.getByRole('button', { name: 'Undo' }).click()
       assert.equal(await cell.getAttribute('data-mark'), 'x')
+      assert.equal(await offer.isVisible(), false)
       assert.equal(page.url(), entry)
       await page.goto(gameEntry('tab=court'))
       assert.equal(await offer.isVisible(), false)
       const dashboardReturn = gameEntry('tab=court&from=games-dashboard&color=violet')
       await page.goto(dashboardReturn)
+      await checkMobileDirections(offer, scenario.system)
       await dismiss.click()
       assert.equal(page.url(), dashboardReturn)
     }
@@ -192,8 +209,64 @@ test('Dashboard with a verified installation of Queens suppresses the offer', as
   assert.equal(page.url(), entry)
 })
 
+test('a successful native install closes the dialog and removes the install action from Settings', async t => {
+  const context = await browser.newContext()
+  t.after(() => context.close())
+  await context.addInitScript(suppressBrowserPrompt)
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
+    Object.defineProperty(navigator, 'install', { value: async () => { window.installerCalled = true } })
+  })
+  const page = await context.newPage()
+  await page.goto(base)
+  const offer = page.getByRole('dialog', { name: 'Install Queens' })
+  await checkCompactOffer(offer)
+  await offer.getByRole('button', { name: 'Install app', exact: true }).click()
+  await offer.waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => window.installerCalled), true)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.waitFor()
+  assert.equal(await settings.getByRole('button', { name: 'Install Queens', exact: true }).count(), 0)
+})
+
+for (const [system, userAgent] of [['iOS', iphone], ['Android', android]]) {
+  test('regular ' + system + ' offers the browser-specific steps with the game link initially collapsed', async t => {
+    const context = await mobileContext(t, userAgent, {})
+    const page = await context.newPage()
+    await page.goto(base)
+    await checkMobileDirections(page.getByRole('dialog', { name: 'Install Queens' }), system, { embedded: false })
+  })
+}
+
+for (const [name, userAgent, instructions] of [
+  ['Safari on Mac', ipad, 'In Safari, choose File → Add to Dock, then select Add.'],
+  ['desktop Chrome', undefined, 'Open Queens in Chrome or Edge and choose the install option in the address bar or browser menu.'],
+]) {
+  test(name + ' shows desktop directions and offers a selectable link when copying is blocked', async t => {
+    const context = await browser.newContext({ userAgent })
+    t.after(() => context.close())
+    await context.addInitScript(suppressBrowserPrompt)
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'install', { value: undefined })
+      Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: undefined })
+      Object.defineProperty(navigator, 'clipboard', { value: undefined })
+    })
+    const page = await context.newPage()
+    await page.goto(base)
+    const offer = page.getByRole('dialog', { name: 'Install Queens' })
+    await offer.getByText(instructions, { exact: true }).waitFor()
+    const link = offer.getByLabel('Game link')
+    assert.equal(await link.isVisible(), false)
+    await offer.getByText('Copy the game link', { exact: true }).click()
+    await offer.getByRole('button', { name: 'Copy link', exact: true }).click()
+    await offer.getByText('Use your device’s Copy command to copy the selected link.', { exact: true }).waitFor()
+    assert.equal(await link.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd)), publicLink)
+  })
+}
+
 for (const outcome of ['dismissed', 'unavailable']) {
-  test('Dashboard on Android restores manual help after a compact deferred install offer is ' + outcome, async t => {
+  test('Dashboard on Android keeps manual help when a deferred install offer is ' + outcome, async t => {
     const context = await mobileContext(t, android, {})
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
@@ -211,15 +284,18 @@ for (const outcome of ['dismissed', 'unavailable']) {
         userChoice: Promise.resolve({ outcome: 'dismissed' }),
       }))
     }, outcome)
-    await checkCompactOffer(offer)
+    await offer.getByRole('button', { name: 'Install app', exact: true }).waitFor()
+    await checkMobileDirections(offer, 'Android', { native: true })
     await offer.getByRole('button', { name: 'Install app', exact: true }).click()
     assert.equal(await page.evaluate(() => window.nativePromptInvoked), true)
-    await offer.getByText('Copy the game link', { exact: true }).waitFor()
+    const message = outcome === 'dismissed' ? 'Installation canceled. You can keep playing here.'
+      : 'The installer could not open. Try again or use your browser’s install menu.'
+    await offer.getByText(message, { exact: true }).waitFor()
     await checkMobileDirections(offer, 'Android')
   })
 }
 
-test('returning through browser history offers installation again without interrupting ordinary refocus', async t => {
+test('browser history and a fresh tab each offer installation once without interrupting ordinary refocus', async t => {
   // Playwright disables the back/forward cache by default. A normal reload
   // creates a new document and cannot reveal a stale, per-visit install flag.
   const historyBrowser = await chromium.launch({
@@ -246,6 +322,11 @@ test('returning through browser history offers installation again without interr
   const otherTab = await context.newPage()
   await otherTab.goto('data:text/html,<title>Other tab</title>')
   await otherTab.bringToFront()
+  await otherTab.goto(base)
+  await otherTab.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
+  await otherTab.getByRole('button', { name: 'Settings', exact: true }).click()
+  await otherTab.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
+  await otherTab.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
   await page.bringToFront()
   await otherTab.close()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -259,9 +340,10 @@ test('returning through browser history offers installation again without interr
   assert.equal(await cell.getAttribute('data-mark'), 'x')
   await cell.click()
   assert.equal(await cell.getAttribute('data-mark'), 'queen')
+  assert.equal(await offer.isVisible(), false)
 })
 
-test('Dashboard uses a compact navigator.install offer and preserves a deferred prompt for the next tap', async t => {
+test('a regular browser uses a compact native offer and preserves a deferred prompt for the next tap', async t => {
   const context = await browser.newContext({ userAgent: android })
   t.after(() => context.close())
   await context.addInitScript(suppressBrowserPrompt)
@@ -274,7 +356,7 @@ test('Dashboard uses a compact navigator.install offer and preserves a deferred 
     Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
   })
   const page = await context.newPage()
-  await page.goto(gameEntry('from=games-dashboard'))
+  await page.goto(base)
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   const install = offer.getByRole('button', { name: 'Install app' })
   await checkCompactOffer(offer)
@@ -286,25 +368,20 @@ test('Dashboard uses a compact navigator.install offer and preserves a deferred 
     window.dispatchEvent(deferred)
   })
   await install.click()
-  await offer.getByText('Installation canceled.', { exact: true }).waitFor()
-  assert.ok(await install.isVisible())
-  const help = offer.getByText('Installation help', { exact: true })
-  assert.equal(await offer.getByLabel('Game link').isVisible(), false)
-  await help.click()
-  await checkMobileDirections(offer.locator('details[open]'), 'Android')
-  await help.click()
+  await offer.getByText('Installation canceled. You can keep playing here.', { exact: true }).waitFor()
+  await checkCompactOffer(offer)
   await install.click()
   await offer.getByText('Installation canceled. You can keep playing here.').waitFor()
   assert.deepEqual(await page.evaluate(() => window.calls), ['native', 'deferred'])
-  await checkMobileDirections(offer, 'Android')
+  await checkMobileDirections(offer, 'Android', { embedded: false })
   await offer.getByRole('button', { name: 'Not now' }).click()
   await page.locator('[data-index="0"]').click()
   assert.equal(await page.locator('[data-index="0"]').getAttribute('data-mark'), 'x')
 })
 
-for (const [platform, userAgent, instructions] of [
-  ['iOS', iphone, /Add to Home Screen/i],
-  ['Android', android, /Open in browser/i],
+for (const [platform, userAgent] of [
+  ['iOS', iphone],
+  ['Android', android],
 ]) {
   test('embedded ' + platform + ' launch offers working instructions and preserves gameplay', async t => {
     const context = await browser.newContext({ userAgent })
@@ -326,12 +403,14 @@ for (const [platform, userAgent, instructions] of [
     const frame = page.frameLocator('iframe')
     const offer = frame.getByRole('dialog', { name: 'Install Queens' })
     await offer.waitFor()
-    assert.match(await offer.innerText(), instructions)
-    assert.equal(await offer.getByRole('button', { name: 'Install app' }).count(), 0)
+    await checkMobileDirections(offer, platform)
     await offer.getByRole('button', { name: 'Not now' }).click()
     await frame.locator('[data-index="0"]').click()
     assert.equal(await frame.locator('[data-index="0"]').getAttribute('data-mark'), 'x')
     await page.locator('iframe').evaluate(el => el.contentWindow.location.reload())
-    await offer.waitFor()
+    await offer.getByRole('button', { name: 'Not now' }).click()
+    await frame.getByRole('button', { name: 'Settings' }).click()
+    await frame.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
+    await checkMobileDirections(offer, platform)
   })
 }

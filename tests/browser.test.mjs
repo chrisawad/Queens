@@ -286,7 +286,7 @@ test('Share and the canonical link use the public Queens URL, and Settings retai
     })
   })
   await button(sharing, 'Copy link').click()
-  await sharing.getByText(/link selected/i).waitFor()
+  await sharing.getByText('Use your device’s Copy command to copy the selected link.', { exact: true }).waitFor()
   const selected = await linkField.evaluate(field =>
     field.value.slice(field.selectionStart, field.selectionEnd))
   assert.equal(selected, publicShareUrl)
@@ -342,7 +342,7 @@ test('a declined install is offered again on reload and on a new browser visit',
   await page.goto(base)
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   await button(offer, 'Install app').click()
-  await offer.getByText('Installation canceled.', { exact: true }).waitFor()
+  await offer.getByText('Installation canceled. You can keep playing here.', { exact: true }).waitFor()
   await dismissInstall(page)
   await page.reload()
   await dismissInstall(page)

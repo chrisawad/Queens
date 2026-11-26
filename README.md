@@ -16,7 +16,7 @@ Tap or click a square to cycle through X, queen, and empty. With a keyboard, Tab
 
 Queens offers installation on each visit until the browser detects an installed copy. Once the first visit finishes caching, you can play and generate new boards offline. Use **Share** to send the game link. When a new version is ready, you can update immediately or finish your puzzle and apply the update later from **Settings**.
 
-When the browser can install Queens, choose **Install app**. Otherwise, Queens shows the steps for your browser and a link you can copy. You can reopen either prompt under **Settings → Install Queens**.
+Choose **Install app** when your browser offers it. Inside the Games Dashboard or another app, the dialog also shows the steps for opening Queens in your browser and a link you can copy. Choose **Not now** to play. You can reopen the same dialog from **Settings → Install Queens**. It returns automatically on a new visit, including after a reload or a return with the browser’s Back button.
 
 ## Board generation
 
