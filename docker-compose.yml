@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+    ports:
+      - "${QUEENS_PORT:-8085}:80"
+  browser-test:
+    profiles: ["test"]
+    build:
+      context: .
+      target: browser-test
+    network_mode: "service:app"
+    environment:
+      QUEENS_URL: http://localhost/
+    depends_on:
+      - app

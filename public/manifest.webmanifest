@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Queens",
+  "short_name": "Queens",
+  "description": "A seven-queen logic puzzle with fresh boards and offline play.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#201D3C",
+  "theme_color": "#201D3C",
+  "related_applications": [
+    { "platform": "webapp", "url": "./manifest.webmanifest", "id": "./" }
+  ],
+  "icons": [
+    { "src": "icons/queens-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/queens-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/queens-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

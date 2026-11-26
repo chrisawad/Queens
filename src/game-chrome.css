@@ -1,0 +1,99 @@
+.masthead .chrome-tool {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  color: #fff8ef;
+  background: #39314c;
+  border: 1px solid #635477;
+  border-radius: .85rem;
+}
+.chrome-tool .icon, .game-chrome-dialog .icon { width: 1.2rem; height: 1.2rem; }
+.masthead .chrome-tool:hover { background: #50415f; }
+.game-chrome-dialog {
+  box-sizing: border-box;
+  width: min(25rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  margin: auto;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border-radius: 1.45rem;
+  border: 1px solid #76638a;
+  background: radial-gradient(ellipse at 10% 0%, #493855, transparent 60%), #39314c;
+  box-shadow: 0 1.5rem 5rem #100c25a3;
+  color: #fff8ef;
+  text-align: left;
+}
+.game-chrome-dialog::backdrop { background: #171127bf; }
+.game-chrome-dialog h2 { margin: .85rem 0 .45rem; font-family: "Fredoka Variable", Fredoka, sans-serif; font-weight: 550; font-size: 1.95rem; line-height: 1.08; color: #fff8ef; }
+.game-chrome-dialog p { margin: .65rem 0 1rem; color: #e5dcea; font-size: 1rem; line-height: 1.45; }
+.chrome-emblem {
+  display: grid;
+  place-items: center;
+  color: #ffd585;
+  background: #574269;
+  border: 1px solid #947297;
+  border-radius: 1rem;
+  width: 3.15rem;
+  height: 3.15rem;
+}
+.chrome-emblem .crown-icon { width: 2.15rem; height: 1.95rem; }
+.chrome-emblem .icon { width: 1.6rem; height: 1.6rem; }
+.game-chrome-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  padding: .57rem .95rem;
+  min-height: 2.65rem;
+  color: #fff8ef;
+  background-color: #453953;
+  border: 1px solid #7a6789;
+  border-radius: .75rem;
+  font: inherit;
+  font-weight: 750;
+}
+.game-chrome-dialog button:hover { background-color: #564462; }
+.game-chrome-dialog .primary { background: #6c4b90; border-color: #9977b8; }
+.game-chrome-dialog .primary:hover { background: #79589e; }
+.game-chrome-dialog .chrome-back { display: flex; width: 100%; margin-top: .9rem; }
+.game-chrome-dialog .chrome-full { width: 100%; margin: .5rem 0 0; }
+.game-chrome-dialog .install-copy { margin-top: .65rem; color: #e6d9f0; }
+.game-chrome-dialog .install-copy summary { cursor: pointer; text-decoration: underline; text-underline-offset: .18rem; font-weight: 700; }
+.install-steps { border-left: 2px solid #bd99db; padding: .1rem 0 .1rem 1.75rem; margin: 1rem 0; line-height: 1.5; }
+.install-steps li + li { margin-top: .45rem; }
+.game-chrome-dialog p.install-steps { padding-left: .85rem; }
+.game-link-copy { margin: .65rem 0; }
+.game-link-copy > div { display: flex; gap: .4rem; }
+.game-link-copy input { width: 0; min-width: 0; flex: 1; border: 1px solid #806e90; border-radius: .6rem; padding: .55rem; background: #2c253d; color: #fff8ef; font: inherit; }
+.game-link-copy button { flex-shrink: 0; }
+.game-link-copy [role="status"] { display: block; font-size: .9rem; margin-top: .3rem; }
+.board-position { min-inline-size: 0; margin: 1rem 0; padding: 0; border: 0; }
+.board-position legend { padding: 0; margin-bottom: .45rem; font-weight: 750; }
+.position-choices { display: grid; grid-template-columns: repeat(2, 1fr); gap: .4rem; }
+.position-choices label {
+  display: flex; align-items: center; justify-content: center; gap: .45rem;
+  min-height: 3rem; border: 1px solid #887497; border-radius: .7rem; font-weight: 700; cursor: pointer;
+}
+.position-choices label:has(:checked) { background: #574269; border-color: #ffd585; }
+.position-choices label:has(:focus-visible) { outline: 2px solid #ffd585; outline-offset: 2px; }
+.position-choices input { margin: 0; accent-color: #ffd585; }
+.chrome-options { margin: .85rem 0; }
+.chrome-options label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #5d4f69; padding: .8rem 0; font-weight: 700; cursor: pointer; }
+.chrome-options input { width: 1.32rem; height: 1.32rem; accent-color: #ffd585; cursor: pointer; }
+.chrome-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.1rem; }
+.win-confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12; pointer-events: none; }
+@media (max-width: 390px) {
+  .masthead .chrome-tool { width: 2.45rem; height: 2.65rem; }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .game-chrome-dialog { width: min(34rem, calc(100vw - 2rem)); padding: 1rem 1.25rem; }
+  .chrome-emblem { float: left; width: 2.5rem; height: 2.5rem; margin-right: .65rem; }
+  .game-chrome-dialog h2 { min-height: 2.5rem; display: flex; align-items: center; margin: 0 0 .5rem; font-size: 1.5rem; }
+  .settings-layout { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.25rem; align-items: center; }
+  .settings-layout .board-position, .settings-layout .chrome-options { margin: .25rem 0; }
+  .settings-layout .chrome-options label { min-height: 3rem; padding: .35rem 0; }
+  .settings-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .45rem; }
+}

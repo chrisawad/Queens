@@ -1,0 +1,30 @@
+{
+  "name": "queens-puzzle",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/build-worker.mjs",
+    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs",
+    "test:generator": "node --experimental-strip-types --test tests/generator.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs tests/install.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/fredoka": "5.3.0",
+    "@fontsource-variable/nunito": "5.3.0",
+    "canvas-confetti": "1.9.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/canvas-confetti": "1.9.0",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.3",
+    "playwright-core": "1.65.1",
+    "typescript": "7.0.2",
+    "vite": "8.1.5"
+  }
+}
