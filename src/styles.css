@@ -195,7 +195,7 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
   .masthead-inner { width: calc(100% - 1.5rem); }
   .brand { gap: 7px; }
   .brand h1 { font-size: 1.6rem; }
-  .masthead .primary > .icon { display: none; }
+  .masthead nav > .primary > .icon { display: none; }
   .masthead .new-label { white-space: nowrap; }
 }
 @media (orientation: portrait) {
