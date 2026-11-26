@@ -1,5 +1,7 @@
 # Queens
 
+[Play Queens](https://queens.chrisawad.com/)
+
 Place seven queens on a 7 × 7 board, one per row, column, and colored region. Queens need a gap between them, even diagonally. See [the game rules](GAME_RULES.md) for a worked example.
 
 ## Play locally

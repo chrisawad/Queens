@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 import { chromium, devices } from 'playwright-core'
 
 const base = new URL(process.env.QUEENS_URL || 'http://localhost:8085/').href
+const publicShareUrl = 'https://queens.chrisawad.com/'
 const executablePath = process.env.CHROMIUM_PATH || [
   '/usr/bin/chromium',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -250,8 +251,9 @@ test('timer, saved game, and an independently solved win survive reload', async 
   assert.equal(await timer.innerText(), finalTime)
 })
 
-test('Share uses the game URL and Settings retains sound and confetti choices', async t => {
+test('Share and the canonical link use the public Queens URL, and Settings retains win choices', async t => {
   const { page, context } = await openGame(t)
+  assert.equal(await page.locator('link[rel~="canonical"]').getAttribute('href'), publicShareUrl)
   const share = button(page, 'Share')
   const settings = button(page, 'Settings')
   for (const topControl of [share, settings]) {
@@ -264,7 +266,7 @@ test('Share uses the game URL and Settings retains sound and confetti choices', 
   })
   await share.click()
   const shared = await page.evaluate(() => window.sharedGame)
-  assert.equal(shared.url, base)
+  assert.equal(shared.url, publicShareUrl)
   assert.match(shared.title, /Queens/i)
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined })
@@ -272,10 +274,22 @@ test('Share uses the game URL and Settings retains sound and confetti choices', 
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await share.click()
   const sharing = page.getByRole('dialog', { name: 'Share Queens' })
-  assert.equal(await sharing.getByLabel('Game link').inputValue(), base)
+  const linkField = sharing.getByLabel('Game link')
+  assert.equal(await linkField.inputValue(), publicShareUrl)
   await button(sharing, 'Copy link').click()
   await sharing.getByText('Link copied.').waitFor()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), base)
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publicShareUrl)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: () => Promise.reject(new DOMException('Clipboard unavailable', 'NotAllowedError')),
+    })
+  })
+  await button(sharing, 'Copy link').click()
+  await sharing.getByText(/link selected/i).waitFor()
+  const selected = await linkField.evaluate(field =>
+    field.value.slice(field.selectionStart, field.selectionEnd))
+  assert.equal(selected, publicShareUrl)
   await button(sharing, 'Done').click()
   await settings.click()
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
@@ -292,6 +306,71 @@ test('Share uses the game URL and Settings retains sound and confetti choices', 
   await settings.click()
   assert.equal(await sound.isChecked(), !originalSound)
   assert.equal(await confetti.isChecked(), !originalConfetti)
+})
+
+test('manual installation instructions offer the public link', async t => {
+  const context = await browser.newContext()
+  t.after(() => context.close())
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'install', { configurable: true, value: undefined })
+    window.addEventListener('beforeinstallprompt', event => {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    })
+  })
+  const page = await context.newPage()
+  await page.goto(base)
+  const offer = page.getByRole('dialog', { name: 'Install Queens' })
+  await offer.getByText('Copy the game link', { exact: true }).click()
+  assert.equal(await offer.getByLabel('Game link').inputValue(), publicShareUrl)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await button(offer, 'Copy link').click()
+  await offer.getByText('Link copied.').waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publicShareUrl)
+})
+
+test('a declined install is offered again on reload and on a new browser visit', async t => {
+  const context = await browser.newContext()
+  t.after(() => context.close())
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
+    Object.defineProperty(navigator, 'install', {
+      value: async () => { throw new DOMException('User canceled the prompt', 'AbortError') },
+    })
+  })
+  const page = await context.newPage()
+  await page.goto(base)
+  const offer = page.getByRole('dialog', { name: 'Install Queens' })
+  await button(offer, 'Install app').click()
+  await offer.getByText('Installation canceled.', { exact: true }).waitFor()
+  await dismissInstall(page)
+  await page.reload()
+  await dismissInstall(page)
+  const nextVisit = await context.newPage()
+  await nextVisit.goto(base)
+  await dismissInstall(nextVisit)
+})
+
+test('installed-app detection recognizes the served app ID without a manifest URL', async t => {
+  const context = await browser.newContext()
+  t.after(() => context.close())
+  await context.addInitScript(appId => {
+    Object.defineProperty(navigator, 'getInstalledRelatedApps', {
+      configurable: true,
+      value: async () => {
+        window.queriedInstalledApps = true
+        return [{ platform: 'webapp', id: appId }]
+      },
+    })
+  }, base)
+  const page = await context.newPage()
+  await page.goto(base)
+  await ready(page)
+  await page.waitForFunction(() => window.queriedInstalledApps)
+  await button(page, 'Settings').click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.waitFor()
+  await button(settings, 'Install Queens').waitFor({ state: 'hidden' })
 })
 
 test('closing an older window preserves the moves made in a newer window', async t => {
@@ -631,7 +710,7 @@ test('Chromium installs Queens and launches a playable standalone window', async
   await dismissInstall(afterUninstall)
 })
 
-// Serve two successive versions of the nginx build from an isolated loopback origin.
+// Serve two successive versions of the tested build from an isolated loopback origin.
 // A distinct worker revision and an observable HTML change exercise the real install,
 // waiting, activation, cache replacement, and document reload lifecycle.
 async function releaseServer(t) {
@@ -668,8 +747,7 @@ async function releaseServer(t) {
     server.closeAllConnections()
     return new Promise(resolve => server.close(resolve))
   })
-  const url = new URL(base)
-  url.host = '127.0.0.1:' + server.address().port
+  const url = new URL(new URL(base).pathname, 'http://127.0.0.1:' + server.address().port)
   return { url: url.href, publish: () => { release = 2 } }
 }
 

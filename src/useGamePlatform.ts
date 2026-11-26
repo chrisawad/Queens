@@ -14,7 +14,6 @@ const installKey = 'queens.installed.v1'
 const appDisplay = matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)')
 const appMode = () => appDisplay.matches || nav.standalone === true
 const appBase = new URL(import.meta.env.BASE_URL, document.baseURI)
-export const gameUrl = appBase.href
 
 function installEvidence() {
   try { return localStorage.getItem(installKey) } catch { return null }
@@ -27,6 +26,7 @@ function rememberedInstall() {
 export function useInstallation() {
   const [installed, setInstalled] = useState(() => appMode() || rememberedInstall())
   const [checked, setChecked] = useState(false)
+  const [visit, setVisit] = useState(0)
   const [prompt, setPrompt] = useState<InstallEvent | null>(null)
   const [busy, setBusy] = useState(false)
   const [apiFailed, setApiFailed] = useState(false)
@@ -57,7 +57,7 @@ export function useInstallation() {
         try {
           const apps = await nav.getInstalledRelatedApps()
           const manifest = new URL('manifest.webmanifest', appBase).href
-          match = apps.some(app => app.platform === 'webapp' && (app.id === gameUrl || app.url === manifest))
+          match = apps.some(app => app.platform === 'webapp' && (app.id === appBase.href || app.url === manifest))
         } catch { /* Some browsers expose this method only in the top-level document. */ }
       }
       if (!active || current !== revision.current) return
@@ -89,6 +89,12 @@ export function useInstallation() {
     function sync(event: StorageEvent) {
       if (event.key === installKey) setInstalled(rememberedInstall() || appMode())
     }
+    function resumeVisit(event: PageTransitionEvent) {
+      if (!event.persisted) return
+      setChecked(false)
+      setVisit(previous => previous + 1)
+      void check()
+    }
     const listeners = new AbortController()
     const opts = { signal: listeners.signal }
     window.addEventListener('beforeinstallprompt', capture, opts)
@@ -96,6 +102,7 @@ export function useInstallation() {
     window.addEventListener('storage', sync, opts)
     window.addEventListener('focus', check, opts)
     window.addEventListener('load', check, opts)
+    window.addEventListener('pageshow', resumeVisit, opts)
     appDisplay.addEventListener('change', check, opts)
     void check()
     return () => { active = false; listeners.abort() }
@@ -130,7 +137,7 @@ export function useInstallation() {
       }
     } finally { setBusy(false) }
   }
-  return { installed, checked, canInstall, busy, message, request }
+  return { installed, checked, visit, canInstall, busy, message, request }
 }
 
 export function useGameUpdate(beforeUpdate: () => void) {
@@ -181,6 +188,7 @@ export function useGameUpdate(beforeUpdate: () => void) {
     }).catch(() => { /* An online game is still available if offline caching fails. */ })
     document.addEventListener('visibilitychange', check, opts)
     window.addEventListener('focus', check, opts)
+    window.addEventListener('pageshow', check, opts)
     window.addEventListener('online', check, opts)
     const interval = window.setInterval(check, 5 * 60000)
     return () => {

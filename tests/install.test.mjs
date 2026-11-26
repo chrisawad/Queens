@@ -22,6 +22,48 @@ function suppressBrowserPrompt() {
   }, true)
 }
 
+test('returning through browser history offers installation again without interrupting ordinary refocus', async t => {
+  // Playwright disables the back/forward cache by default. A normal reload
+  // creates a new document and cannot reveal a stale, per-visit install flag.
+  const historyBrowser = await chromium.launch({
+    executablePath,
+    ignoreDefaultArgs: ['--disable-back-forward-cache'],
+    args: ['--disable-dev-shm-usage'],
+  })
+  t.after(() => historyBrowser.close())
+  const context = await historyBrowser.newContext()
+  await context.addInitScript(() => {
+    window.addEventListener('pageshow', event => { window.restoredFromHistory = event.persisted })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  await page.goto(base)
+  const offer = page.getByRole('dialog', { name: 'Install Queens' })
+  const dismiss = offer.getByRole('button', { name: 'Not now' })
+  await dismiss.click()
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+  const cell = page.locator('[data-index="0"]')
+  await cell.click()
+  assert.equal(await cell.getAttribute('data-mark'), 'x')
+
+  const otherTab = await context.newPage()
+  await otherTab.goto('data:text/html,<title>Other tab</title>')
+  await otherTab.bringToFront()
+  await page.bringToFront()
+  await otherTab.close()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Done' }).click()
+  assert.equal(await offer.isVisible(), false)
+
+  await page.goto('data:text/html,<title>Other page</title>')
+  await page.goBack({ waitUntil: 'commit' })
+  await page.waitForFunction(() => window.restoredFromHistory === true)
+  await dismiss.click()
+  assert.equal(await cell.getAttribute('data-mark'), 'x')
+  await cell.click()
+  assert.equal(await cell.getAttribute('data-mark'), 'queen')
+})
+
 test('native installation failure preserves a deferred browser prompt for the next tap', async t => {
   const context = await browser.newContext()
   t.after(() => context.close())

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import { Crown } from './Icons'
-import { useGameUpdate, useInstallation, gameUrl } from './useGamePlatform'
+import { useGameUpdate, useInstallation } from './useGamePlatform'
 import './game-chrome.css'
 
 type Panel = 'install' | 'settings' | 'share' | 'update'
+const gameUrl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href
 const prefKey = 'queens.preferences.v1'
 const boardSideKey = 'queens.landscapeBoardSide'
 export type BoardSide = 'left' | 'right'
@@ -88,7 +89,7 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
   const [panel, setPanel] = useState<Panel | null>(null)
   const [preferences, setPreferences] = useState(readPreferences)
   const dialog = useRef<HTMLDialogElement>(null)
-  const installOffered = useRef(false)
+  const lastInstallOffer = useRef<number | null>(null)
   const offeredUpdate = useRef<ServiceWorker | null>(null)
   const visible = panel !== null
   useEffect(() => { onDialogChange(visible) }, [visible, onDialogChange])
@@ -101,13 +102,14 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
   useEffect(() => {
     function offer() {
       if (document.hidden) return
+      if (panel === 'install') lastInstallOffer.current = install.visit
       const otherDialog = [...document.querySelectorAll('dialog[open]')].some(element => element !== dialog.current)
       if (otherDialog) return
       if (update.available && offeredUpdate.current !== update.available && (!panel || panel === 'install')) {
         offeredUpdate.current = update.available
         setPanel('update')
-      } else if (!panel && install.checked && !install.installed && !installOffered.current) {
-        installOffered.current = true
+      } else if (!panel && install.checked && !install.installed && lastInstallOffer.current !== install.visit) {
+        lastInstallOffer.current = install.visit
         setPanel('install')
       }
     }
@@ -118,7 +120,7 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
       document.removeEventListener('visibilitychange', offer)
       document.removeEventListener('close', offer, true)
     }
-  }, [panel, install.checked, install.installed, update.available])
+  }, [panel, install.checked, install.installed, install.visit, update.available])
 
   async function share() {
     const data = { title: 'Queens', url: gameUrl }
