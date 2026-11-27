@@ -6,7 +6,7 @@ export interface GameSession {
   seed: number
   number: number
   marks: Mark[]
-  history: { cell: number; previous: Mark }[]
+  history: { cell: number; previous: Mark; continuesStroke?: boolean }[]
   elapsedMs: number
   finished: boolean
 }
@@ -42,7 +42,8 @@ function validSession(data: unknown): data is GameSession {
     && isIntegerInRange(data.number, 1, Number.MAX_SAFE_INTEGER)
     && Array.isArray(data.marks) && data.marks.length === markCount && data.marks.every(isMark)
     && Array.isArray(data.history) && data.history.every(change =>
-      isRecord(change) && isIntegerInRange(change.cell, 0, markCount - 1) && isMark(change.previous))
+      isRecord(change) && isIntegerInRange(change.cell, 0, markCount - 1) && isMark(change.previous)
+      && (change.continuesStroke === undefined || typeof change.continuesStroke === 'boolean'))
     && typeof data.elapsedMs === 'number' && Number.isFinite(data.elapsedMs) && data.elapsedMs >= 0
     && typeof data.finished === 'boolean'
 }

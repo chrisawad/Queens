@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { Crown, Icon } from './Icons'
+import { useCrossOutDrag } from './useCrossOutDrag'
 import { GameChrome, WinCelebration, readBoardSide, saveBoardSide } from './GameChrome'
 import type { BoardSide } from './GameChrome'
 import { generatePuzzle } from './puzzle'
@@ -118,12 +119,25 @@ export default function App() {
     marks[cell] = nextMark[previous]
     updateMarks(marks, [...game.history, { cell, previous }])
   }
-  function undo() {
-    const last = game.history.at(-1)
-    if (!last) return
+  const { preview, handlers } = useCrossOutDrag(board, game.marks, game.finished || Boolean(modal) || chromeOpen, cells => {
     const marks = [...game.marks]
-    marks[last.cell] = last.previous
-    updateMarks(marks, game.history.slice(0, -1))
+    const history = [...game.history]
+    for (const cell of cells) {
+      if (marks[cell] !== 'empty') continue
+      marks[cell] = 'x'
+      history.push({ cell, previous: 'empty', continuesStroke: history.length > game.history.length })
+    }
+    if (history.length > game.history.length) updateMarks(marks, history)
+  })
+  function undo() {
+    let start = game.history.length
+    if (!start) return
+    const marks = [...game.marks]
+    do {
+      const change = game.history[--start]
+      marks[change.cell] = change.previous
+    } while (start > 0 && game.history[start].continuesStroke)
+    updateMarks(marks, game.history.slice(0, start))
   }
   function startBoard(replace: boolean) {
     let seed = game.seed
@@ -185,8 +199,8 @@ export default function App() {
           <div className="timer" role="timer" aria-label="Elapsed time"><Icon name="time" />{formatTime(display)}</div>
         </div>
         <div className={'board-frame' + (position.won ? ' complete' : '')}>
-          <div className="board-grid" ref={board} role="group" aria-label={'Board ' + boardNumber + ', 7 rows and 7 columns'}>{puzzle.regions.map((region, cell) => {
-            const mark = game.marks[cell]
+          <div className="board-grid" ref={board} {...handlers} role="group" aria-label={'Board ' + boardNumber + ', 7 rows and 7 columns'}>{puzzle.regions.map((region, cell) => {
+            const mark = game.marks[cell] === 'empty' && preview?.has(cell) ? 'x' : game.marks[cell]
             const col = cell % puzzle.size
             const row = Math.floor(cell / puzzle.size)
             const isConflict = position.conflicts.has(cell)
@@ -210,7 +224,7 @@ export default function App() {
         <div className={'board-note' + (hint ? ' hint-note' : position.reason ? ' conflict-note' : '')} role="status">
           {hint ? <><Icon name="hint" /><span>{hint.text}</span></> : position.reason ? <><Icon name="help" /><span>{position.reason}</span></> :
             position.won ? <><Icon name="check" /><span>All seven queens are in place.</span></> :
-            <><Icon name="tap" /><span>Tap once for <b>×</b>, twice for <span className="tap-crown"><Crown />.</span></span></>}
+            <><Icon name="tap" /><span>Tap or drag for <b>×</b>, tap twice for <span className="tap-crown"><Crown />.</span></span></>}
         </div>
         <div className="board-tools" role="group" aria-label="Board controls">
           <button disabled={!game.history.length} onClick={undo}><Icon name="undo" />Undo</button>
@@ -250,7 +264,7 @@ export default function App() {
           <span><i><Crown /></i>Second tap</span>
           <span><i></i>Third tap</span>
         </div>
-        <p>X marks help you rule out squares. Tap again for a queen, then once more to clear. Queens may share a longer diagonal.</p>
+        <p>Drag across empty squares to mark them with Xs. Undo removes the whole stroke. Tap an X for a queen, then tap again to clear. Queens may share a longer diagonal.</p>
         <p className="keyboard-tip">Use the arrow keys to move and Enter or Space to mark a square.</p>
         <form method="dialog"><button className="primary" autoFocus>Got it</button></form>
       </> : <>

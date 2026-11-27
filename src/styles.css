@@ -85,6 +85,7 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
   box-shadow: 0 5px 0 #b6a8b0, 0 13px 24px #120d2842;
 }
 .board-grid {
+  touch-action: none;
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(7, minmax(0, 1fr));
   aspect-ratio: 1; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden; background: var(--ink);
   --thin: 1px; --thick: 3px; --cell-line: #44344d64;

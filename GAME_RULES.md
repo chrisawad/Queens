@@ -8,7 +8,7 @@ Queens must have space between them. Two queens cannot occupy squares that share
 
 ## Marking the board
 
-Tap or click an empty square once to mark it with an X. Tap the same square again to place a queen. A third tap clears the square. X marks are optional notes for squares you have ruled out. Only queens count toward completion.
+Tap or click an empty square once to mark it with an X. Tap the same square again to place a queen. A third tap clears the square. Drag across empty squares to mark them with Xs in one stroke. You can cross existing Xs and queens as you drag. Undo removes the Xs added by the last stroke. X marks are optional notes for squares you have ruled out. Only queens count toward completion.
 
 ## Working through a puzzle
 

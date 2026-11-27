@@ -12,7 +12,7 @@ Run this command from the project folder, then open [the Queens preview](http://
 docker compose up --build -d app
 ```
 
-Tap or click a square to cycle through X, queen, and empty. With a keyboard, Tab to the board, move with the arrow keys, and mark a square with Enter or Space. The game saves the board, undo history, and elapsed playing time on this device. In phone landscape, the board opens on the right. Choose **Settings → Landscape board position** to switch sides. Settings also contains the sound and confetti controls.
+Tap or click a square to cycle through X, queen, and empty. Drag across empty squares to mark them with Xs, then use Undo to take back the whole stroke. With a keyboard, Tab to the board, move with the arrow keys, and mark a square with Enter or Space. The game saves the board, undo history, and elapsed playing time on this device. In phone landscape, the board opens on the right. Choose **Settings → Landscape board position** to switch sides. Settings also contains the sound and confetti controls.
 
 Queens offers installation on each visit until the browser detects an installed copy. Once the first visit finishes caching, you can play and generate new boards offline. Use **Share** to send the game link. When a new version is ready, you can update immediately or finish your puzzle and apply the update later from **Settings**.
 

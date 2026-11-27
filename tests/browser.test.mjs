@@ -143,6 +143,67 @@ test('mouse and keyboard cycle marks, undo, and reach the rules', async t => {
   await waitMark(page, 0, 'queen')
 })
 
+async function cellCenter(page, index) {
+  const box = await cell(page, index).boundingBox()
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+test('a mouse drag crosses empty squares once and Undo restores the stroke after reload', async t => {
+  const { page } = await openGame(t)
+  await doubleMark(page, 2)
+  await cell(page, 4).click()
+  const first = await cellCenter(page, 0)
+  const last = await cellCenter(page, 6)
+  await page.mouse.move(first.x, first.y)
+  await page.mouse.down()
+  await page.mouse.move(last.x, last.y)
+  await waitMark(page, 5, 'x') // The marks are visible before release.
+  await page.mouse.move(first.x, first.y)
+  await page.mouse.up()
+
+  const row = page.locator('.cell:nth-child(-n+7)')
+  assert.deepEqual(await row.evaluateAll(nodes => nodes.map(node => node.dataset.mark)),
+    ['x', 'x', 'queen', 'x', 'x', 'x', 'x'])
+  await page.reload()
+  await dismissInstall(page)
+  await button(page, 'Undo').click()
+  assert.deepEqual(await row.evaluateAll(nodes => nodes.map(node => node.dataset.mark)),
+    ['empty', 'empty', 'queen', 'empty', 'x', 'empty', 'empty'])
+  await cell(page, 0).click()
+  await waitMark(page, 0, 'x')
+})
+
+test('touch drags can turn, cancel, and finish outside without scrolling the page', async t => {
+  const { page, context } = await openGame(t, { ...devices['Pixel 7'] })
+  await cell(page, 0).scrollIntoViewIfNeeded()
+  const client = await context.newCDPSession(page)
+  const touch = (type, point) => client.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
+  const first = await cellCenter(page, 0)
+  const corner = await cellCenter(page, 2)
+  const lower = await cellCenter(page, 16)
+  await touch('touchStart', first)
+  await touch('touchMove', corner)
+  await waitMark(page, 1, 'x')
+  await touch('touchCancel')
+  await waitMark(page, 1, 'empty')
+  assert.ok(await button(page, 'Undo').isDisabled())
+
+  const scrollY = await page.evaluate(() => window.scrollY)
+  await touch('touchStart', first)
+  await touch('touchMove', corner)
+  await touch('touchMove', lower)
+  await touch('touchMove', { x: 1, y: lower.y })
+  await touch('touchEnd')
+  assert.equal(await page.evaluate(() => window.scrollY), scrollY)
+  const crossed = page.locator('[data-mark="x"]')
+  assert.deepEqual(await crossed.evaluateAll(nodes => nodes.map(node => Number(node.dataset.index))), [0, 1, 2, 9, 14, 15, 16])
+  await button(page, 'Undo').tap()
+  await waitMark(page, 0, 'empty')
+  assert.equal(await crossed.count(), 0)
+  await cell(page, 9).tap()
+  await waitMark(page, 9, 'x')
+})
+
 test('row, column, region and touching queens show conflicts while longer diagonals remain legal', async t => {
   const { page } = await openGame(t)
   const layout = await regions(page)
