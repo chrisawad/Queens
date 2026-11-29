@@ -7,9 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/build-worker.mjs",
-    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs",
+    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs tests/leaderboard.test.mjs",
     "test:generator": "node --experimental-strip-types --test tests/generator.test.mjs",
-    "test:browser": "node --test tests/browser.test.mjs tests/install.test.mjs"
+    "test:browser": "node --test tests/browser.test.mjs tests/install.test.mjs",
+    "test:ranked-browser": "node --experimental-strip-types --test tests/ranked-browser.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fredoka": "5.3.0",

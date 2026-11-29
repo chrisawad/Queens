@@ -22,6 +22,30 @@ Choose **Install app** when your browser offers it, including from the Games Das
 
 The generator picks a seeded placement with a different column in each row and a gap between queens in adjacent rows. Each queen starts a different region. Regions grow into edge-adjacent squares, favoring compact shapes. A solver checks whether each addition opens a second solution and verifies the completed puzzle. The introductory seed has a single-square region. New Board chooses a fresh seed.
 
+## Leaderboard games
+
+Choose **Standard game** to play with hints and a pausable clock. When you solve the board, **Promote to leaderboard** adds it to the ranked queue for other players. If you finish on your first run without hints, your Standard time becomes the **Opening time** under your public name. Reloading resumes the run. Using a hint, resetting, or replaying still lets you share the board without a score. Older saves can share the board too.
+
+You can also use **Settings → Promote board** while playing. An eligible finish then posts your opening time, asking for a public name if needed. The Worker validates the layout and queen positions. The browser tracks first-run eligibility, hint use, and the Standard timer. Only the original publisher can set the opening time, once. Repeated promotions keep the board’s original place in the queue.
+
+Use **Copy link** in the board leaderboard to share its standings. Anyone with the link can view that board’s scores. Leaderboard games start from the queue in promotion order.
+
+Select the gold queen in the top bar to open **Leaderboard history** and revisit boards you promoted or leaderboard games you finished using this browser. History starts with the newest activity and can be filtered by board type or whether you have a time. Open a board for its current standings or select **Replay board** to practice in a separate tab without posting a score.
+
+Choose **Leaderboard game** to play the oldest eligible board. A new database includes one starter board. Subsequent boards enter the queue in promotion order. The Worker skips your own promotions and boards you have already started. Reloading resumes your current attempt. Choosing New board during a ranked game gives up that attempt.
+
+Your first ranked game asks for a public nickname. A gold crown marks the ranked timer, which keeps running when you switch tabs, open a dialog or reset your marks. Hints are disabled. The final move submits the board version, seed, colored regions, seven queen positions and elapsed time. The Worker reconstructs the puzzle and measures the ranked time from its start timestamp to receipt of the valid solution. A delayed connection can increase that time. The standings show 25 entries per page and include your position on every page. Equal millisecond times share a rank.
+
+After the Worker confirms you have caught up, new boards start as Standard for one hour without checking the queue. This deadline is shared across tabs and survives reloads. The first new board after it expires checks again. Standard games also work offline.
+
+The browser stores a random 256-bit credential in IndexedDB. The Worker looks up its SHA-256 digest and associates attempts with an internal player ID. Public results contain nicknames, times and ranks. Each browser profile has a separate identity. Clearing site data starts a new identity.
+
+### Local Worker and database
+
+The Docker preview runs the Cloudflare Worker with `cf dev` and applies SQL migrations to a local D1 simulation. The Compose `scores` volume keeps the local rankings between restarts. The game calls the Worker through the preview’s same-origin `/api/leaderboard/` route.
+
+The GitHub Pages build accepts the repository variable `QUEENS_LEADERBOARD_API` for the deployed Worker’s HTTPS base URL. The Worker configuration accepts `QUEENS_D1_ID` for the D1 binding and `QUEENS_GAME_ORIGINS` for a comma-separated list of permitted game origins.
+
 ## Build and verify
 
 Docker builds with Node 22 Alpine and pnpm 10.34.9, runs the generator and session tests, and serves the production site through nginx. With the preview running, run the browser suite against it using Playwright Core and Chromium.
@@ -32,6 +56,16 @@ docker compose --profile test run --rm browser-test
 ```
 
 The GitHub Pages workflow runs on pushes to `main` and can also run manually. Select **GitHub Actions** as the repository’s Pages build source. The workflow uses the Pages base path when building assets, the manifest, and the offline service worker.
+
+The ranked browser suite uses two Chromium profiles and a fresh local database. To keep its scores separate from the preview, run the following in PowerShell from the project root. The final command removes this test project's containers and volume.
+
+```powershell
+$env:QUEENS_PORT = '18085'
+docker compose -p queens-ranked-verification up --build -d app
+docker compose -p queens-ranked-verification --profile test run --build --rm browser-test pnpm test:ranked-browser
+docker compose -p queens-ranked-verification down --volumes
+Remove-Item Env:QUEENS_PORT
+```
 
 <details>
 <summary>Castle artwork and generation prompt</summary>

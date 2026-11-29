@@ -6,3 +6,8 @@ node_modules
 dist
 .pnpm-store
 *.tsbuildinfo
+**/node_modules
+**/.cloudflare
+**/.wrangler
+**/.vite
+**/dist

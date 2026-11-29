@@ -5,6 +5,21 @@ services:
       target: runtime
     ports:
       - "${QUEENS_PORT:-8085}:80"
+    depends_on:
+      leaderboard:
+        condition: service_healthy
+  leaderboard:
+    build:
+      context: .
+      target: leaderboard
+    volumes:
+      - scores:/app/leaderboard/.cloudflare
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8787/boards/1').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
   browser-test:
     profiles: ["test"]
     build:
@@ -15,3 +30,5 @@ services:
       QUEENS_URL: http://localhost/
     depends_on:
       - app
+volumes:
+  scores:

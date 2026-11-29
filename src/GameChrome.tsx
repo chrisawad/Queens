@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import confetti from 'canvas-confetti'
 import { Crown } from './Icons'
+import { replaySeed } from './session'
 import { appleMobile, useGameUpdate, useInstallation } from './useGamePlatform'
 import './game-chrome.css'
 
@@ -38,12 +40,12 @@ function ToolbarIcon({ name }: { name: 'share' | 'settings' | 'download' | 'clos
   return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{artwork[name]}</svg>
 }
 
-function LinkCopy() {
+export function LinkCopy({ url = gameUrl, label = 'Game link' }: { url?: string; label?: string }) {
   const input = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState('')
   async function copy() {
     try {
-      await navigator.clipboard.writeText(gameUrl)
+      await navigator.clipboard.writeText(url)
       setStatus('Link copied.')
     } catch {
       input.current?.focus()
@@ -51,7 +53,7 @@ function LinkCopy() {
       setStatus('Use your device’s Copy command to copy the selected link.')
     }
   }
-  return <div className="game-link-copy"><div><input ref={input} readOnly aria-label="Game link" value={gameUrl} onFocus={event => event.currentTarget.select()} />
+  return <div className="game-link-copy"><div><input ref={input} readOnly aria-label={label} value={url} onFocus={event => event.currentTarget.select()} />
     <button type="button" onClick={copy}><ToolbarIcon name="link" />Copy link</button></div>
     <span role="status">{status}</span></div>
 }
@@ -81,9 +83,11 @@ interface ChromeProps {
   onBoardSideChange: (side: BoardSide) => void
   beforeUpdate: () => void
   onDialogChange: (open: boolean) => void
+  onLeaderboardHistory: () => void
+  boardAction?: ReactNode
 }
 
-export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialogChange }: ChromeProps) {
+export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialogChange, onLeaderboardHistory, boardAction }: ChromeProps) {
   const install = useInstallation()
   const update = useGameUpdate(beforeUpdate)
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -102,7 +106,7 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
   }, [panel, install.installed])
   useEffect(() => {
     function offer() {
-      if (document.hidden) return
+      if (document.hidden || replaySeed !== null) return
       if (panel === 'install') lastInstallOffer.current = install.visit
       const otherDialog = [...document.querySelectorAll('dialog[open]')].some(element => element !== dialog.current)
       if (otherDialog || panel || !install.checked) return
@@ -143,6 +147,8 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
     setPanel('install')
   }
   return <>
+    <button type="button" className="chrome-tool history-tool" aria-label="Leaderboard history" title="Leaderboard history"
+      aria-haspopup="dialog" onClick={onLeaderboardHistory}><Crown gold /></button>
     <button type="button" className="chrome-tool" aria-label="Share" title="Share" onClick={share}><ToolbarIcon name="share" /></button>
     <button type="button" className="chrome-tool" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setPanel('settings')}><ToolbarIcon name="settings" /></button>
     {panel && <dialog className="game-chrome-dialog" ref={dialog} aria-labelledby="chrome-title" aria-describedby={panel === 'install' ? 'install-description' : undefined} onClose={() => setPanel(null)}
@@ -176,6 +182,8 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
           </div>
         </div>
         <div className="settings-actions">
+          {boardAction}
+          <button type="button" className="chrome-full" onClick={() => { close(); onLeaderboardHistory() }}><Crown gold />Leaderboard history</button>
           {!install.installed && <button className="chrome-full" onClick={openInstall}><ToolbarIcon name="download" />Install Queens</button>}
           {update.available && <button className="chrome-full" onClick={() => setPanel('update')}>Update available</button>}
           <button type="button" className="primary chrome-full" onClick={close}>Done</button>

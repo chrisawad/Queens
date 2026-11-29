@@ -1,0 +1,299 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import test from 'node:test'
+import { chromium } from 'playwright-core'
+import { generatePuzzle } from '../src/puzzle.ts'
+
+const session = page => page.evaluate(() => JSON.parse(localStorage.getItem('queens.session.v1')))
+async function placeQueens(page, game) {
+  for (const cell of generatePuzzle(game.seed).solution) {
+    const square = page.locator('[data-index="' + cell + '"]')
+    await square.click()
+    await square.click()
+  }
+}
+
+async function publishEarly(page) {
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('button', { name: 'Promote board', exact: true }).click()
+  await settings.getByText('Board added to the leaderboard.', { exact: true }).waitFor()
+  await settings.getByRole('button', { name: 'Done' }).click()
+  return (await session(page)).promoted
+}
+
+// Run with a disposable Compose project, since this test plays and promotes real boards.
+test('ranked games, promotion order and the one-hour queue cooldown across two browser profiles', async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--disable-dev-shm-usage'] })
+  t.after(() => browser.close())
+  const base = process.env.QUEENS_URL || 'http://localhost:8085/'
+  const errors = []
+  const calls = []
+  async function player(width, height) {
+    const context = await browser.newContext({ viewport: { width, height } })
+    const page = await context.newPage()
+    page.setDefaultTimeout(12000)
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('request', req => {
+      if (req.url().includes('/api/leaderboard/')) calls.push({ page, path: new URL(req.url()).pathname.split('/').pop() })
+    })
+    await page.goto(base)
+    await page.getByRole('button', { name: 'Not now' }).click()
+    return page
+  }
+  const newBoard = page => page.getByRole('button', { name: 'New board', exact: true }).click()
+  async function start(page, name) {
+    await page.getByRole('button', { name: /Leaderboard game/ }).click()
+    if (name) {
+      await page.getByLabel('Public name').fill(name)
+      await page.getByRole('button', { name: 'Start leaderboard game' }).click()
+    }
+    await page.getByRole('timer', { name: 'Leaderboard elapsed time' }).waitFor()
+    assert.ok(await page.getByRole('button', { name: 'Hint', exact: true }).isDisabled())
+    assert.ok(await page.locator('.timer .crown-icon').isVisible())
+    return page.evaluate(() => JSON.parse(localStorage.getItem('queens.session.v1')))
+  }
+  async function solve(page, game) {
+    await placeQueens(page, game)
+    const dialog = page.getByRole('dialog', { name: /leaderboard/ })
+    await dialog.locator('.your-entry').waitFor()
+    return dialog
+  }
+  const alice = await player(390, 844)
+  const bob = await player(568, 320)
+  const gameA = await start(alice, 'Ruby')
+  await alice.reload()
+  await alice.getByRole('button', { name: 'Not now' }).click()
+  const gameB = await start(bob, 'Violet')
+  assert.equal(gameA.ranked.board, gameB.ranked.board)
+  assert.equal(gameA.seed, gameB.seed)
+  const firstScores = await solve(alice, gameA)
+  assert.match(await firstScores.innerText(), /Ruby \(you\)/)
+  await firstScores.getByRole('button', { name: 'Done' }).click()
+  const secondScores = await solve(bob, gameB)
+  assert.match(await secondScores.innerText(), /Ruby/)
+  assert.match(await secondScores.innerText(), /Violet \(you\)/)
+  await secondScores.getByRole('button', { name: 'Done' }).click()
+  // Populate a second page in this disposable database using valid starter-board solves.
+  const puzzle = generatePuzzle(gameA.seed)
+  for (let i = 0; i < 24; i++) {
+    const headers = { Authorization: 'Bearer ' + randomBytes(32).toString('hex') }
+    const post = (path, data) => alice.request.post(new URL('api/leaderboard/' + path, base).href, { headers, data: { version: 1, ...data } })
+    const attempt = await (await post('start', { requestId: randomBytes(32).toString('hex'), name: 'Test player ' + i })).json()
+    assert.equal(attempt.board, gameA.ranked.board)
+    assert.ok((await post('finish', { ...attempt, regions: puzzle.regions, queens: puzzle.solution, elapsedMs: 1 })).ok())
+  }
+  await alice.getByRole('button', { name: 'View leaderboard' }).click()
+  const pages = alice.getByRole('navigation', { name: 'Standings pages' })
+  await pages.getByRole('button', { name: 'Next' }).click()
+  await alice.waitForFunction(() => document.querySelector('.score-pages[aria-busy="false"]')?.textContent.includes('2 / 2'))
+  assert.ok(await alice.locator('.scores-dialog tbody tr').count() <= 2, 'the last page contains rank 26 and, if needed, the pinned player')
+  assert.match(await alice.locator('.your-entry').innerText(), /Ruby/)
+  assert.ok(await pages.getByRole('button', { name: 'Next' }).isDisabled())
+  await alice.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await newBoard(alice)
+  await alice.getByText(/Ranked queue caught up/).waitFor()
+  const deadline = await alice.evaluate(() => Number(localStorage.getItem('queens.leaderboard.nextCheck')))
+  assert.ok(Math.abs(deadline - Date.now() - 3600000) < 10000, 'cooldown is one hour')
+  const queueCalls = () => calls.filter(call => call.page === alice && ['available','start'].includes(call.path)).length
+  const initialCalls = queueCalls()
+  const otherTab = await alice.context().newPage()
+  const tabQueueCalls = []
+  otherTab.on('request', req => { if (/\/(available|start)$/.test(req.url())) tabQueueCalls.push(req.url()) })
+  await otherTab.goto(base)
+  await otherTab.getByRole('button', { name: 'Not now' }).click()
+  await newBoard(otherTab)
+  await otherTab.getByText(/Ranked queue caught up/).waitFor()
+  assert.deepEqual(tabQueueCalls, [])
+  await otherTab.close()
+  await alice.bringToFront()
+  // Headless tabs can stay visible simultaneously. Resume the board the other tab saved.
+  await alice.reload()
+  await alice.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
+  await placeQueens(alice, await session(alice))
+  const promotion = alice.getByRole('dialog', { name: 'Promote this board?' })
+  await promotion.getByRole('button', { name: 'Promote to leaderboard' }).click()
+  await alice.getByText('Opening time', { exact: true }).waitFor()
+  assert.match(await alice.locator('.your-rank').innerText(), /#1 of 1/)
+  const firstPromoted = (await session(alice)).promoted
+  await alice.getByRole('button', { name: 'Done' }).click()
+  await newBoard(alice)
+  const secondPromoted = await publishEarly(alice)
+  assert.ok(secondPromoted > firstPromoted)
+  await alice.reload()
+  await alice.getByRole('button', { name: 'Not now' }).click()
+  await alice.clock.setFixedTime(new Date(deadline - 30000))
+  await newBoard(alice)
+  await alice.getByText(/Ranked queue caught up/).waitFor()
+  assert.equal(queueCalls(), initialCalls)
+
+  await newBoard(bob)
+  const next = await start(bob)
+  assert.equal(next.ranked.board, firstPromoted)
+  const rankedScores = await solve(bob, next)
+  assert.match(await rankedScores.innerText(), /Opening time/)
+  assert.match(await rankedScores.locator('.your-rank').innerText(), /of 2/)
+  await rankedScores.getByRole('button', { name: 'Done' }).click()
+  await alice.getByRole('navigation', { name: 'Game controls' }).getByRole('button', { name: 'Leaderboard history' }).click()
+  const history = alice.getByRole('dialog', { name: 'Leaderboard history' })
+  assert.equal(await history.getByLabel('Sort by').inputValue(), 'newest')
+  await history.getByLabel('Show', { exact: true }).selectOption('unscored')
+  await history.getByRole('button', { name: /No personal time/ }).waitFor()
+  assert.equal(await history.getByRole('button', { name: /#\d of/ }).count(), 0)
+  await history.getByLabel('Show', { exact: true }).selectOption('promoted')
+  for (const sort of ['shortest', 'longest']) {
+    await history.getByLabel('Sort by').selectOption(sort)
+    assert.match(await history.locator('li').first().innerText(), /#\d of 2/)
+  }
+  await history.getByLabel('Sort by').selectOption('oldest')
+  const promotedWithTime = history.getByRole('button', { name: /#\d of 2/ })
+  assert.match(await history.locator('li').first().innerText(), /#\d of 2/)
+  await promotedWithTime.click()
+  const updated = alice.getByRole('dialog', { name: 'Board leaderboard' })
+  assert.match(await updated.locator('.your-rank').innerText(), /of 2/)
+  assert.match(await updated.innerText(), /Violet/)
+  const scoresBeforeReplay = await updated.locator('table').innerText()
+  const activeGame = await session(alice)
+  const [replay] = await Promise.all([alice.waitForEvent('popup'), updated.getByRole('link', { name: /Replay board/ }).click()])
+  const replayPosts = []
+  replay.on('request', request => { if (request.method() === 'POST') replayPosts.push(request.url()) })
+  await replay.getByRole('heading', { name: 'Practice replay' }).waitFor()
+  assert.equal(new URL(replay.url()).searchParams.get('replay'), String(next.seed))
+  await replay.getByRole('button', { name: 'Hint', exact: true }).click()
+  await placeQueens(replay, next)
+  await replay.getByRole('heading', { name: 'Court complete!' }).waitFor()
+  assert.deepEqual(replayPosts, [])
+  await replay.close()
+  await alice.bringToFront()
+  const activeAfterReplay = await session(alice)
+  assert.equal(activeAfterReplay.seed, activeGame.seed)
+  assert.deepEqual(activeAfterReplay.marks, activeGame.marks)
+  await updated.getByRole('button', { name: 'Back to history' }).click()
+  await promotedWithTime.click()
+  assert.equal(await updated.locator('table').innerText(), scoresBeforeReplay)
+  await updated.getByRole('button', { name: 'Back to history' }).click()
+  await history.getByRole('button', { name: 'Done' }).click()
+  await newBoard(bob)
+  assert.equal((await start(bob)).ranked.board, secondPromoted)
+  // A different browser contributes another board before Alice's cooldown expires.
+  await newBoard(bob)
+  await bob.getByRole('dialog').getByRole('button', { name: 'New board' }).click()
+  await bob.getByText(/Ranked queue caught up/).waitFor()
+  const fromBob = await publishEarly(bob)
+  await alice.clock.setFixedTime(new Date(deadline + 1000))
+  await newBoard(alice)
+  const afterCooldown = await start(alice)
+  assert.equal(afterCooldown.ranked.board, fromBob, 'own promotions are skipped')
+  assert.ok(queueCalls() > initialCalls)
+  assert.deepEqual(errors, [])
+})
+
+test('mobile Standard wins support naming, retry, early promotion, hints, resets and older saves', async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--disable-dev-shm-usage'] })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 360, height: 640 } })
+  page.setDefaultTimeout(10000)
+  await page.goto(process.env.QUEENS_URL || 'http://localhost:8085/')
+  await page.getByRole('button', { name: 'Not now' }).click()
+  const choose = () => page.getByRole('button', { name: /Standard game/ }).click()
+  await choose()
+  async function nextBoard() {
+    await page.getByRole('button', { name: 'New board', exact: true }).click()
+    await choose()
+  }
+  // Use a newly generated board, so the shared introductory seed is immaterial.
+  await nextBoard()
+  await placeQueens(page, await session(page))
+  const prompt = page.getByRole('dialog', { name: 'Promote this board?' })
+  const publish = prompt.getByRole('button', { name: 'Promote to leaderboard' })
+  await prompt.getByLabel('Public name').fill('Sage')
+  const bounds = await publish.boundingBox()
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 640)
+  await page.route('**/api/leaderboard/publish', route => route.abort(), { times: 1 })
+  await publish.click()
+  await prompt.getByRole('alert').waitFor()
+  await publish.click()
+  const scores = page.getByRole('dialog', { name: /leaderboard/ })
+  await scores.getByText('Opening time', { exact: true }).waitFor()
+  await scores.getByRole('heading', { name: 'Board leaderboard', exact: true }).waitFor()
+  await scores.getByText('Board added to the leaderboard.', { exact: true }).waitFor()
+  assert.match(await scores.innerText(), /Sage \(you\)/)
+  const captured = Math.round((await session(page)).elapsedMs)
+  assert.equal(await scores.locator('.your-entry td').last().innerText(),
+    Math.floor(captured / 60000) + ':' + String(Math.floor(captured / 1000) % 60).padStart(2,'0') + '.' + String(captured % 1000).padStart(3,'0'))
+  const link = await scores.getByRole('textbox', { name: 'Board leaderboard link' }).inputValue()
+  assert.equal(new URL(link).hash, '#leaderboard=' + (await session(page)).promoted)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+  await scores.getByRole('button', { name: 'Copy link' }).click()
+  await scores.getByText(/copy the selected link/).waitFor()
+  assert.equal(await scores.getByRole('textbox').evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd)), link)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() => delete navigator.clipboard)
+  await scores.getByRole('button', { name: 'Copy link' }).click()
+  await scores.getByText('Link copied.').waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link)
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(10000)
+  const requests = []
+  guest.on('request', request => {
+    if (request.url().includes('/api/leaderboard/')) requests.push([request.method(), request.headers().authorization])
+  })
+  await guest.goto(link)
+  const shared = guest.getByRole('dialog', { name: 'Board leaderboard' })
+  await shared.getByRole('row').filter({ hasText: 'Sage' }).waitFor()
+  assert.deepEqual(requests, [['GET', undefined]])
+  await shared.getByRole('button', { name: 'Done' }).click()
+  assert.equal(new URL(guest.url()).hash, '')
+  await guest.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
+  await guest.evaluate(() => { location.hash = 'leaderboard=9007199254740991' })
+  await shared.getByText('This board could not be found.').waitFor()
+  assert.equal(await shared.getByRole('textbox').count(), 0)
+  await guest.close()
+  await scores.getByRole('button', { name: 'Done' }).click()
+  await nextBoard()
+  assert.equal(await page.getByRole('region', { name: 'Your court' }).getByRole('button').count(), 0)
+  await publishEarly(page)
+  await placeQueens(page, await session(page))
+  await scores.getByText('Opening time', { exact: true }).waitFor()
+  await scores.getByRole('button', { name: 'Done' }).click()
+  const reasons = { hint: 'you used a hint', reset: 'you reset the board', replay: 'this was a replay',
+    legacy: 'this save has no record of a first run without hints' }
+  for (const caseName of Object.keys(reasons)) {
+    await nextBoard()
+    if (caseName === 'hint') await page.getByRole('button', { name: 'Hint', exact: true }).click()
+    if (caseName === 'reset') {
+      await page.locator('[data-index="0"]').click()
+      await page.getByRole('button', { name: 'Reset', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click()
+    }
+    const game = await session(page)
+    if (caseName === 'legacy') {
+      await page.evaluate(solution => {
+        const key = 'queens.session.v1'
+        const game = JSON.parse(localStorage.getItem(key))
+        delete game.standardRun
+        game.marks = game.marks.map((_, cell) => solution.includes(cell) ? 'queen' : 'empty')
+        game.finished = true
+        game.elapsedMs = 42000
+        localStorage.setItem(key, JSON.stringify(game))
+      }, generatePuzzle(game.seed).solution)
+      await page.reload()
+    } else {
+      await page.reload()
+      await page.getByRole('button', { name: 'Not now' }).click()
+      await placeQueens(page, game)
+      if (caseName === 'replay') {
+        await prompt.getByRole('button', { name: 'Not now' }).click()
+        await page.getByRole('button', { name: 'Undo' }).click()
+        const last = generatePuzzle(game.seed).solution.at(-1)
+        await page.locator('[data-index="' + last + '"]').click()
+      }
+    }
+    await prompt.getByText('Your time won’t be posted because ' + reasons[caseName] + '.', { exact: false }).waitFor()
+    assert.equal(await prompt.getByLabel('Public name').count(), 0)
+    await publish.click()
+    await scores.getByText('Board added to the leaderboard. Your time wasn’t posted because ' + reasons[caseName] + '.', { exact: true }).waitFor()
+    await scores.getByRole('textbox', { name: 'Board leaderboard link' }).waitFor()
+    await scores.getByRole('button', { name: 'Done' }).click()
+  }
+})

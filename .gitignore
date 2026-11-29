@@ -4,3 +4,6 @@ dist/
 .codex/
 .codex-attachments/
 *.tsbuildinfo
+.cloudflare/
+.wrangler/
+.vite/

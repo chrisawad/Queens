@@ -8,7 +8,21 @@ FROM dependencies AS build
 COPY . .
 ARG VITE_BASE_PATH=/
 ARG PAGES_BASE_URL
+ARG VITE_LEADERBOARD_API
 RUN pnpm test && pnpm build
+
+FROM node:24-bookworm-slim AS leaderboard
+COPY --from=dependencies /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+WORKDIR /app/leaderboard
+RUN corepack enable
+COPY leaderboard/package.json leaderboard/pnpm-lock.yaml leaderboard/pnpm-workspace.yaml ./
+RUN corepack pnpm@10.34.9 install --frozen-lockfile
+COPY leaderboard ./
+COPY src/puzzle.ts /app/src/puzzle.ts
+ENV PATH="/app/leaderboard/node_modules/.bin:${PATH}"
+ENV QUEENS_D1_ID=00000000-0000-4000-8000-000000000001
+RUN cf workers types && tsc --noEmit && cf build
+CMD ["sh", "-ec", "cf d1 migrations apply \"$QUEENS_D1_ID\" --local && exec cf dev -- --host 0.0.0.0 --port 8787"]
 
 FROM scratch AS pages
 COPY --from=build /app/dist/client/ /

@@ -51,6 +51,7 @@ async function openGame(t, options = {}, url = base) {
     await screenshot(page, 'phone-install')
   }
   await dismissInstall(page)
+  await page.getByRole('button', { name: /Standard game/ }).click()
   return { page, context }
 }
 
@@ -269,6 +270,7 @@ test('hints preserve marks, reset preserves the board, and replacing a game requ
   await waitMark(page, 0, 'x')
   await button(page, 'New board').click()
   await button(replace, 'New board').click()
+  await page.getByRole('button', { name: /Standard game/ }).click()
   await page.getByRole('heading', { name: 'Board 002' }).waitFor()
   const next = await regions(page)
   assert.notDeepEqual(next, original)
@@ -292,6 +294,9 @@ test('timer, saved game, and an independently solved win survive reload', async 
   await waitMark(page, solution[0], 'queen')
   assert.ok(await elapsedSeconds(page) >= elapsed, 'elapsed time survives refresh')
   for (const index of solution.slice(1)) await doubleMark(page, index)
+  const promotion = page.getByRole('dialog', { name: 'Promote this board?' })
+  await promotion.getByLabel('Public name').waitFor()
+  await promotion.getByRole('button', { name: 'Not now' }).click()
   const won = page.getByRole('heading', { name: 'Court complete!' })
   await won.waitFor()
   await page.waitForFunction(() => {
@@ -310,6 +315,8 @@ test('timer, saved game, and an independently solved win survive reload', async 
   await won.waitFor()
   assert.equal(await page.locator(`${cells}[data-mark="queen"]`).count(), 7)
   assert.equal(await timer.innerText(), finalTime)
+  await button(page, 'Promote').click()
+  await promotion.waitFor()
 })
 
 test('Share and the canonical link use the public Queens URL, and Settings retains win choices', async t => {
@@ -516,7 +523,7 @@ async function assertLandscapePanel(page, viewportHeight) {
 }
 
 for (const [label, width, height] of [
-  ['phone', 390, 844], ['small-phone', 320, 568],
+  ['phone', 390, 844], ['small-phone', 320, 568], ['compact-phone', 371, 640],
   ['landscape', 568, 320], ['landscape-667', 667, 375], ['landscape-844', 844, 390],
 ]) {
   test(`${label} layout fits the width and accepts touch input`, async t => {
@@ -572,6 +579,12 @@ for (const [label, width, height] of [
       assert.ok(rect.x >= -1 && rect.x + rect.width <= width + 1)
     }
     for (const name of ['Undo', 'Hint', 'Reset']) await screenTarget(button(page, name), width, height)
+    for (const name of ['How to play', 'New board', 'Leaderboard history', 'Share', 'Settings']) {
+      await screenTarget(button(page, name), width, height)
+    }
+    const masthead = await page.locator('.masthead-inner').boundingBox()
+    const nav = await page.getByRole('navigation', { name: 'Game controls' }).boundingBox()
+    assert.ok(nav.x + nav.width <= masthead.x + masthead.width + 1, 'top-bar buttons fit in the masthead')
     if (width === 390) {
       const lines = await button(page, 'New board').locator('.new-label').evaluate(label => {
         const range = document.createRange()
@@ -720,6 +733,7 @@ test('Chromium installs Queens and launches a playable standalone window', async
   await page.goto(base)
   await ready(page)
   await dismissInstall(page)
+  await page.getByRole('button', { name: /Standard game/ }).click()
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
   const manifest = await page.evaluate(async () => {
     const url = document.querySelector('link[rel="manifest"]').href

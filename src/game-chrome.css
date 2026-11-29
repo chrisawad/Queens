@@ -11,6 +11,7 @@
   border-radius: .85rem;
 }
 .chrome-tool .icon, .game-chrome-dialog .icon { width: 1.2rem; height: 1.2rem; }
+.history-tool .crown-icon { width: 1.35rem; height: 1.2rem; color: #ffd585; }
 .masthead .chrome-tool:hover { background: #50415f; }
 .game-chrome-dialog {
   box-sizing: border-box;
@@ -86,8 +87,8 @@
 .chrome-options input { width: 1.32rem; height: 1.32rem; accent-color: #ffd585; cursor: pointer; }
 .chrome-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.1rem; }
 .win-confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12; pointer-events: none; }
-@media (max-width: 390px) {
-  .masthead .chrome-tool { width: 2.45rem; height: 2.65rem; }
+@media (max-width: 480px) {
+  .masthead .chrome-tool { width: 2.375rem; height: 2.65rem; }
 }
 @media (max-height: 440px) and (orientation: landscape) {
   .game-chrome-dialog { width: min(34rem, calc(100vw - 2rem)); padding: 1rem 1.25rem; }

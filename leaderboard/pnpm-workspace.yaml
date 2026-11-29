@@ -1,0 +1,9 @@
+packages:
+  - "."
+overrides:
+  vite: "npm:@voidzero-dev/vite-plus-core@1.4.0"
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+allowBuilds:
+  workerd: set this to true or false

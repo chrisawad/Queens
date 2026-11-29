@@ -22,7 +22,8 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
           PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
-        run: docker build --target pages --build-arg VITE_BASE_PATH --build-arg PAGES_BASE_URL --output type=local,dest=dist/client .
+          VITE_LEADERBOARD_API: ${{ vars.QUEENS_LEADERBOARD_API }}
+        run: docker build --target pages --build-arg VITE_BASE_PATH --build-arg PAGES_BASE_URL --build-arg VITE_LEADERBOARD_API --output type=local,dest=dist/client .
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist/client

@@ -1,8 +1,18 @@
 import { generatePuzzle, type Puzzle } from './puzzle.ts'
+import type { RankedAttempt } from './leaderboard'
 
 export type Mark = 'empty' | 'x' | 'queen'
+type OpeningSkipReason = 'hint' | 'reset' | 'replay'
 
 export interface GameSession {
+  // Older saves have no mode fields and resume as standard games.
+  choosing?: string
+  ranked?: RankedAttempt
+  promoted?: number
+  standardRun?: string
+  dismissedPromotion?: boolean
+  openingHandled?: boolean
+  openingSkipped?: OpeningSkipReason
   seed: number
   number: number
   marks: Mark[]
@@ -11,7 +21,18 @@ export interface GameSession {
   finished: boolean
 }
 
-const storageKey = 'queens.session.v1'
+function readReplaySeed() {
+  if (typeof location === 'undefined') return null
+  const value = new URLSearchParams(location.search).get('replay')
+  if (value === null || !/^\d{1,10}$/.test(value)) return null
+  const seed = Number(value)
+  return seed <= 0xffffffff ? seed : null
+}
+
+export const replaySeed = readReplaySeed()
+// Each replay tab has its own save. It never replaces the active game.
+const storageKey = replaySeed === null ? 'queens.session.v1' : 'queens.replay.v1.' + replaySeed
+const gameStorage = () => replaySeed === null ? localStorage : sessionStorage
 const markCount = 49
 let lastSnapshot: string | null = null
 let currentMarks: Mark[] | undefined
@@ -22,6 +43,43 @@ export function freshSession(seed: number, number: number): GameSession {
 
 export function nextSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]
+}
+
+// A reload resumes the same run. A later game on this seed cannot qualify again.
+const runKey = (seed: number) => 'queens.standard.firstRun.v1.' + seed
+export function startStandard(game: GameSession, run: string) {
+  try {
+    const key = runKey(game.seed)
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, run)
+    if (localStorage.getItem(key) === run) game.standardRun = run
+    else game.openingSkipped = 'replay'
+  } catch { /* Standard play also works without persistent storage. */ }
+}
+
+export function eligibleOpening(game: GameSession) {
+  if (!game.finished || !game.standardRun || game.ranked || game.openingHandled) return false
+  try { return localStorage.getItem(runKey(game.seed)) === game.standardRun } catch { return false }
+}
+
+export function endOpeningEligibility(game: GameSession, reason: OpeningSkipReason) {
+  game.standardRun = undefined
+  game.openingSkipped ??= reason
+  try { localStorage.setItem(runKey(game.seed), game.openingSkipped) } catch { /* The session still tracks why the run ended. */ }
+}
+
+function isOpeningSkipReason(value: unknown): value is OpeningSkipReason {
+  return value === 'hint' || value === 'reset' || value === 'replay'
+}
+
+export function openingSkipReason(game: GameSession) {
+  if (game.openingSkipped) return game.openingSkipped
+  if (game.standardRun) {
+    try {
+      const reason = localStorage.getItem(runKey(game.seed))
+      if (isOpeningSkipReason(reason)) return reason
+    } catch { /* Use the untracked-run explanation. */ }
+  }
+  return 'untracked'
 }
 
 function isMark(value: unknown): value is Mark {
@@ -39,6 +97,16 @@ function isIntegerInRange(value: unknown, min: number, max: number): value is nu
 function validSession(data: unknown): data is GameSession {
   if (!isRecord(data)) return false
   return isIntegerInRange(data.seed, 0, 0xffffffff)
+    && (data.choosing === undefined || (typeof data.choosing === 'string' && /^[0-9a-f]{64}$/.test(data.choosing)))
+    && (data.ranked === undefined || (isRecord(data.ranked) && typeof data.ranked.id === 'string'
+      && /^[0-9a-f]{64}$/.test(data.ranked.id) && data.ranked.version === 1
+      && isIntegerInRange(data.ranked.board, 1, Number.MAX_SAFE_INTEGER)
+      && isIntegerInRange(data.ranked.localStart, 1, Number.MAX_SAFE_INTEGER)))
+    && (data.promoted === undefined || isIntegerInRange(data.promoted, 1, Number.MAX_SAFE_INTEGER))
+    && (data.standardRun === undefined || (typeof data.standardRun === 'string' && /^[0-9a-f]{64}$/.test(data.standardRun)))
+    && (data.dismissedPromotion === undefined || typeof data.dismissedPromotion === 'boolean')
+    && (data.openingHandled === undefined || typeof data.openingHandled === 'boolean')
+    && (data.openingSkipped === undefined || isOpeningSkipReason(data.openingSkipped))
     && isIntegerInRange(data.number, 1, Number.MAX_SAFE_INTEGER)
     && Array.isArray(data.marks) && data.marks.length === markCount && data.marks.every(isMark)
     && Array.isArray(data.history) && data.history.every(change =>
@@ -50,11 +118,11 @@ function validSession(data: unknown): data is GameSession {
 
 export function initSession(): GameSession {
   try {
-    const saved = localStorage.getItem(storageKey)
+    const saved = gameStorage().getItem(storageKey)
     lastSnapshot = saved
     if (saved) {
       const data: unknown = JSON.parse(saved)
-      if (validSession(data)) {
+      if (validSession(data) && (replaySeed === null || (data.seed === replaySeed && !data.choosing && !data.ranked && !data.promoted))) {
         data.finished = inspect(generatePuzzle(data.seed), data.marks).won
         currentMarks = data.marks
         return data
@@ -63,15 +131,20 @@ export function initSession(): GameSession {
   } catch {
     // Private browsing, unavailable storage, or invalid JSON can still start a game.
   }
-  const first = freshSession(10, 1)
+  const first = freshSession(replaySeed ?? 10, 1)
+  if (replaySeed === null) first.choosing = randomKey()
   currentMarks = first.marks
   return first
+}
+
+export function randomKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('')
 }
 
 export function saveSession(game: GameSession): void {
   try {
     const json = JSON.stringify(game)
-    localStorage.setItem(storageKey, json)
+    gameStorage().setItem(storageKey, json)
     lastSnapshot = json
     currentMarks = game.marks
   } catch {
@@ -80,7 +153,7 @@ export function saveSession(game: GameSession): void {
 }
 
 export function savedElsewhere(): boolean {
-  try { return localStorage.getItem(storageKey) !== lastSnapshot }
+  try { return gameStorage().getItem(storageKey) !== lastSnapshot }
   catch { return false }
 }
 

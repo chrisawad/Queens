@@ -66,8 +66,12 @@ test('saved play resumes, malformed data starts fresh, and storage failures pres
     configurable: true,
     value: { getItem: key => storage.get(key) ?? null, setItem: (key, data) => storage.set(key, data) },
   })
-  const initial = freshSession(10, 1)
-  assert.deepEqual(initSession(), initial)
+  function assertFresh() {
+    const { choosing, ...initial } = initSession()
+    assert.match(choosing, /^[a-f0-9]{64}$/)
+    assert.deepEqual(initial, freshSession(10, 1))
+  }
+  assertFresh()
   const seed = nextSeed()
   assert.ok(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff)
   const game = freshSession(seed, 20)
@@ -82,7 +86,7 @@ test('saved play resumes, malformed data starts fresh, and storage failures pres
     JSON.stringify({ ...game, history: [{ cell: 49, previous: 'x' }] }),
     JSON.stringify({ ...game, marks: Array(49).fill('rook') })]) {
     storage.set(key, corrupt)
-    assert.deepEqual(initSession(), initial)
+    assertFresh()
   }
   const puzzle = generatePuzzle(seed)
   saveSession({ ...game, marks: markQueens(...puzzle.solution), finished: false })
@@ -90,6 +94,6 @@ test('saved play resumes, malformed data starts fresh, and storage failures pres
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true, get() { throw new Error('Unavailable') },
   })
-  assert.deepEqual(initSession(), initial)
+  assertFresh()
   assert.doesNotThrow(() => saveSession(game))
 })
