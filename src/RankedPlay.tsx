@@ -179,8 +179,8 @@ export function openingSkipExplanation(game: GameSession) {
   }
 }
 
-export function OpeningScoreDialog({ busy, error, post, dismiss }: {
-  busy: boolean; error: string; post: (name: string) => void; dismiss: () => void
+export function OpeningScoreDialog({ busy, error, post, dismiss, onNextBoard }: {
+  busy: boolean; error: string; post: (name: string) => void; dismiss: () => void; onNextBoard: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [existingName] = useState(savedName)
@@ -188,7 +188,12 @@ export function OpeningScoreDialog({ busy, error, post, dismiss }: {
   const posting = busy || (Boolean(existingName) && !error)
   useEffect(() => { dialog.current?.showModal() }, [])
 
-  return <dialog className="opening-score-dialog" ref={dialog} aria-labelledby="opening-score-title" onClose={dismiss}
+  return <dialog className="opening-score-dialog" ref={dialog} aria-labelledby="opening-score-title" onClose={event => {
+    const nextBoard = event.currentTarget.returnValue === 'next-board'
+    event.currentTarget.returnValue = ''
+    if (nextBoard) onNextBoard()
+    else dismiss()
+  }}
     onCancel={event => { if (posting) event.preventDefault() }}>
     <header className="dialog-close-heading">
       <h1 className="leaderboard-title" id="opening-score-title"><Crown gold />Leaderboard</h1>
@@ -200,9 +205,12 @@ export function OpeningScoreDialog({ busy, error, post, dismiss }: {
       {!existingName && <label>Public name<input autoComplete="nickname" required autoFocus maxLength={24}
         value={name} onChange={event => setName(event.target.value)} /></label>}
       {error && <p role="alert">{error}</p>}
-      <button className="primary" autoFocus={Boolean(existingName)} disabled={!name.trim()}>
-        {error ? 'Try again' : 'Post time'}
-      </button>
+      <div className="opening-score-actions">
+        <button type="button" aria-label="Next board" onClick={() => dialog.current?.close('next-board')}>Next</button>
+        <button className="primary" autoFocus={Boolean(existingName)} disabled={!name.trim()}>
+          {error ? 'Try again' : 'Post time'}
+        </button>
+      </div>
     </form>}
   </dialog>
 }
@@ -239,9 +247,9 @@ function ChallengeDialog({ url, dialog, close }: {
   </dialog>
 }
 
-export function ScoreDialog({ board, personal, verify, close, showHistory, notice, replaySeed, fromHistory = false }: {
+export function ScoreDialog({ board, personal, verify, close, showHistory, notice, replaySeed, onNextBoard, fromHistory = false }: {
   board: number; personal: boolean; verify?: () => Promise<Standings>; close: () => void; showHistory: () => void
-  notice?: string; replaySeed?: number; fromHistory?: boolean
+  notice?: string; replaySeed?: number; onNextBoard?: () => void; fromHistory?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [scores, setScores] = useState<Standings | null>(null)
@@ -290,7 +298,12 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
     if (window.history.state?.queensChallenge === challengeEntry) window.history.back()
   }
   const mine = scores?.entries.find(row => row.mine)
-  return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={close}>
+  return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={event => {
+    const nextBoard = event.currentTarget.returnValue === 'next-board'
+    event.currentTarget.returnValue = ''
+    close()
+    if (nextBoard) onNextBoard?.()
+  }}>
     <header className="dialog-close-heading">
       <h1 className="leaderboard-title" id="scores-title"><Crown gold />Leaderboard</h1>
       <form method="dialog">
@@ -306,9 +319,9 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
             <td>#{entry.rank}</td><td>{entry.name}{entry.mine ? ' (you)' : ''}{Boolean(entry.opening) && <small>Opening time</small>}</td><td>{scoreTime(entry.elapsedMs)}</td>
           </tr>)}</tbody></table> : !notice && <p>No times posted yet.</p>}
         {scores.total > 25 && <nav className="score-pages" aria-label="Standings pages" aria-busy={loading}>
-          <button disabled={loading || offset === 0} onClick={() => setOffset(n => n - 25)}>Previous</button>
+          <button disabled={loading || offset === 0} onClick={() => setOffset(n => n - 25)}>Previous page</button>
           <span>{Math.floor(offset / 25) + 1} / {Math.ceil(scores.total / 25)}</span>
-          <button disabled={loading || offset + 25 >= scores.total} onClick={() => setOffset(n => n + 25)}>Next</button>
+          <button disabled={loading || offset + 25 >= scores.total} onClick={() => setOffset(n => n + 25)}>Next page</button>
         </nav>}
       </>}
     <form className="score-actions" method="dialog">
@@ -318,7 +331,8 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
         <Icon name="time" />History</button>}
       {replaySeed !== undefined && <a className="replay-link" href={location.pathname + '?replay=' + replaySeed}
         target="_blank" rel="noopener" aria-label="Replay board (opens in a new tab)"><Icon name="reset" />Replay board</a>}
-      <button className="primary" autoFocus>Back</button>
+      <button className="primary" autoFocus value={onNextBoard ? 'next-board' : 'back'} aria-label={onNextBoard ? 'Next board' : undefined}>
+        {onNextBoard ? 'Next' : 'Back'}</button>
     </form>
   </dialog>
   {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} dialog={challenge} close={closeChallenge} />}</>

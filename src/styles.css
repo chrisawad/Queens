@@ -105,7 +105,7 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
 .mode-preference { display: flex; align-items: center; gap: .55rem; min-height: 44px; font-weight: 700; font-size: .9rem; cursor: pointer; }
 .mode-preference input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--honey); cursor: pointer; }
 .opening-score-dialog > form { display: grid; justify-content: stretch; }
-.opening-score-dialog > form > .primary { justify-self: end; }
+.opening-score-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; }
 .opening-score-dialog label { display: grid; gap: .4rem; }
 .scores-dialog td small { display: block; font-size: .75rem; }
 .mode-back { background: transparent; color: var(--honey); border: 0; text-decoration: underline; text-underline-offset: .2em; }
@@ -130,6 +130,13 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
 .dialog-close-heading { display: flex; align-items: center; justify-content: space-between; gap: .65rem; margin-block-end: .65rem; text-align: start; }
 .dialog-close-heading h1, .dialog-close-heading form { margin: 0; }
 .dialog-icon-button { min-width: 43px; padding-inline: 0; }
+.challenge-dialog .dialog-close-heading {
+  display: grid; grid-template-columns: 43px minmax(0, 1fr) 43px; column-gap: .35rem;
+}
+.challenge-dialog .dialog-close-heading h1 {
+  grid-column: 2; text-align: center; text-wrap: balance; font-size: clamp(1.4rem, 6.5vw, 1.85rem);
+}
+.challenge-dialog .dialog-close-heading form { grid-column: 3; justify-self: end; }
 .challenge-qr { display: block; width: min(100%, 10rem); height: auto; margin: .85rem auto; image-rendering: pixelated; }
 .challenge-actions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: .5rem; }
 .challenge-actions .game-link-copy { margin: 0; max-width: 100%; }

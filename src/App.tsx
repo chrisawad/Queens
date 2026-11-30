@@ -465,7 +465,7 @@ export default function App() {
     <WinCelebration won={position.won} />
     {canShowOpening && !game.dismissedPromotion && !modal && !chromeOpen && !scoreBoard && !historyOpen && (
       <OpeningScoreDialog key={game.standardRun} busy={promoting} error={promotion}
-        post={name => void promoteBoard(game, name)} dismiss={() => setOpeningDismissed(true)} />)}
+        post={name => void promoteBoard(game, name)} dismiss={() => setOpeningDismissed(true)} onNextBoard={() => open('new')} />)}
     {historyOpen && !chromeOpen && !modal && <HistoryDialog regionColors={regionColors}
       selectBoard={setHistoryBoard} close={() => { setHistoryBoard(null); setHistoryOpen(false) }} />}
     {scoreBoard && !chromeOpen && !modal &&
@@ -474,6 +474,7 @@ export default function App() {
         verify={isGameStandings && timedAttempt ? verifyScore : undefined}
         notice={isGameStandings ? scoreNotice || rankedScoreNotice || standardScoreNotice : undefined}
         replaySeed={sharedBoard ? undefined : historyBoard?.seed}
+        onNextBoard={isGameStandings && game.finished ? () => open('new') : undefined}
         fromHistory={!sharedBoard && historyBoard !== null} close={closeScores} showHistory={showScoreHistory} />}
     <dialog ref={dialog} aria-labelledby="dialog-title" aria-describedby={modal === 'help' ? undefined : 'dialog-description'} onClose={close}>
       {modal === 'help' ? <>

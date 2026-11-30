@@ -296,7 +296,7 @@ test('timer, saved game, and an independently solved win survive reload', async 
   for (const index of solution.slice(1)) await doubleMark(page, index)
   const leaderboard = page.getByRole('dialog', { name: 'Leaderboard', exact: true })
   await leaderboard.getByLabel('Public name').waitFor()
-  await leaderboard.getByRole('button', { name: 'Close leaderboard', exact: true }).click()
+  await page.keyboard.press('Escape')
   const won = page.getByRole('heading', { name: 'Court complete!' })
   await won.waitFor()
   await page.waitForFunction(() => {
@@ -317,6 +317,10 @@ test('timer, saved game, and an independently solved win survive reload', async 
   assert.equal(await timer.innerText(), finalTime)
   await button(page, 'Post time').click()
   await leaderboard.getByLabel('Public name').waitFor()
+  await button(leaderboard, 'Next board').click()
+  await page.getByRole('button', { name: /^Standard\b/ }).click()
+  await page.getByRole('heading', { name: 'Board 002' }).waitFor()
+  assert.equal(await page.locator(`${cells}[data-mark="empty"]`).count(), 49)
 })
 
 test('Share and the canonical link use the public Queens URL, and Settings retains win choices', async t => {

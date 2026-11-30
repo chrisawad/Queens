@@ -28,7 +28,7 @@ Choose **Standard** to play with hints and a pausable clock. Finishing automatic
 
 You can also use **Settings → Promote board** while playing. An eligible finish then posts your opening time, asking for a public name if needed. The Worker validates the layout and queen positions. The browser tracks first-run eligibility, hint use, and the Standard timer. Only the original publisher can set the opening time, once. Repeated promotions keep the board’s original place in the queue.
 
-Select **Challenge** in the board leaderboard to share that board’s standings using a QR code, your device’s share menu, or **Copy link**. Anyone with the link can view the board’s scores. **History** opens your past boards and **Back** closes the standings.
+Select **Challenge** in the board leaderboard to share that board’s standings using a QR code, your device’s share menu, or **Copy link**. Anyone with the link can view the board’s scores. **History** opens your past boards. Select **Next** on the result or name prompt to start another board.
 
 Select the gold queen in the top bar to open **Leaderboard history** and revisit boards you promoted or leaderboard games you finished using this browser. History shows who promoted each community board, using their public name when available. History starts with the newest activity and can be filtered by board type or whether you have a time. Open a board for its current standings or select **Replay board** to practice in a separate tab without posting a score.
 
