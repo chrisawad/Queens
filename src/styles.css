@@ -116,6 +116,26 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
 .scores-dialog .your-entry, .scores-dialog .your-rank strong { color: var(--honey); font-weight: 800; }
 .scores-dialog .score-notice { color: var(--cream); margin: .8rem 0; }
 .scores-dialog form { flex-wrap: wrap; }
+.scores-dialog .challenge-button { margin-inline-end: auto; color: var(--honey); }
+.challenge-dialog { text-align: center; }
+.challenge-heading { display: flex; align-items: center; gap: .65rem; text-align: start; }
+.challenge-heading h1 { margin: 0; }
+.challenge-heading form { margin: 0; }
+.challenge-heading .challenge-back { min-width: 43px; padding-inline: 0; }
+.challenge-qr { display: block; width: min(100%, 10rem); height: auto; margin: .85rem auto; image-rendering: pixelated; }
+.challenge-actions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: .5rem; }
+.challenge-actions .game-link-copy { margin: 0; max-width: 100%; }
+.challenge-actions .game-link-copy:has(input:not([hidden])) { flex-basis: 100%; }
+.challenge-actions .game-link-copy > div { flex-wrap: wrap; justify-content: center; }
+.challenge-actions .game-link-copy input { flex-basis: 100%; }
+.challenge-status { font-size: .9rem; }
+.challenge-status:not(:empty) { margin-top: .4rem; }
+@media (orientation: landscape) and (max-height: 420px) {
+  .challenge-dialog[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .85rem; align-items: center; }
+  .challenge-heading { grid-column: 1 / -1; margin-block-end: .65rem; }
+  .challenge-qr { grid-column: 1; grid-row: 2 / span 2; margin-block: 0; }
+  .challenge-actions, .challenge-status { grid-column: 2; }
+}
 .replay-link { color: var(--cream); text-decoration: none; }
 .history-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: 1rem 0; }
 .history-filters label { display: block; margin-bottom: .25rem; font-weight: 750; }

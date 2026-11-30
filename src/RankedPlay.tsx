@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { RefObject } from 'react'
+import qrcode from 'qrcode-generator'
 import { Crown, Icon } from './Icons'
 import { available, boardStandings, coolingDown, LeaderboardError, leaderboardHistory, leaderboardLink, savedName, startRanked } from './leaderboard'
 import type { HistoryCursor, HistoryPage, HistoryQuery, Standings } from './leaderboard'
-import { LinkCopy } from './GameChrome'
-import { openingSkipReason } from './session'
+import { LinkCopy, shareLink, ToolbarIcon } from './GameChrome'
+import { openingSkipReason, randomKey } from './session'
 import type { GameSession } from './session'
 import { generatePuzzle } from './puzzle'
 
@@ -181,6 +183,38 @@ export function PromotionDialog({ game, eligible, busy, error, promote, dismiss 
   </dialog>
 }
 
+function ChallengeDialog({ url, dialog, close }: {
+  url: string; dialog: RefObject<HTMLDialogElement | null>; close: () => void
+}) {
+  const title = useId()
+  const [shareStatus, setShareStatus] = useState('')
+  const [qrImage] = useState(() => {
+    const code = qrcode(0, 'M')
+    code.addData(url)
+    code.make()
+    return code.createDataURL(5)
+  })
+  useEffect(() => { dialog.current?.showModal() }, [dialog])
+
+  async function share() {
+    const shared = await shareLink({ title: 'Queens challenge', url })
+    setShareStatus(shared ? '' : 'Use Copy link to send this challenge.')
+  }
+
+  return <dialog className="challenge-dialog" ref={dialog} aria-labelledby={title} onClose={close}>
+    <header className="challenge-heading">
+      <form method="dialog"><button className="challenge-back" aria-label="Back to leaderboard"><Icon name="back" /></button></form>
+      <h1 id={title}>Challenge a friend</h1>
+    </header>
+    <img className="challenge-qr" src={qrImage} alt="QR code for this board’s leaderboard" />
+    <div className="challenge-actions">
+      <button type="button" className="primary" autoFocus onClick={() => void share()}><ToolbarIcon name="share" />Share</button>
+      <LinkCopy url={url} label="Board leaderboard link" hideUrl />
+    </div>
+    <div className="challenge-status" role="status">{shareStatus}</div>
+  </dialog>
+}
+
 export function ScoreDialog({ board, personal, verify, close, notice, replaySeed, closeLabel = 'Done' }: {
   board: number; personal: boolean; verify?: () => Promise<Standings>; close: () => void; notice?: string; replaySeed?: number; closeLabel?: string
 }) {
@@ -190,8 +224,19 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
   const [retry, setRetry] = useState(0)
   const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [challengeOpen, setChallengeOpen] = useState(false)
+  const challenge = useRef<HTMLDialogElement>(null)
+  const [challengeEntry] = useState(randomKey)
   const verified = useRef(false)
   useEffect(() => { dialog.current?.showModal() }, [])
+  useEffect(() => {
+    function syncChallenge({ state }: PopStateEvent) {
+      if (state?.queensChallenge === challengeEntry) setChallengeOpen(true)
+      else challenge.current?.close()
+    }
+    window.addEventListener('popstate', syncChallenge)
+    return () => window.removeEventListener('popstate', syncChallenge)
+  }, [challengeEntry])
   useEffect(() => {
     let live = true
     setError(null)
@@ -208,8 +253,19 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
     window.addEventListener('online', reconnect)
     return () => { live = false; window.removeEventListener('online', reconnect) }
   }, [board, personal, verify, retry, offset])
+  function openChallenge() {
+    if (window.history.state?.queensChallenge === challengeEntry) return
+    // Keep the board URL intact and give browser-level Back its own step.
+    window.history.pushState({ ...window.history.state, queensChallenge: challengeEntry }, '')
+    setChallengeOpen(true)
+  }
+  function closeChallenge() {
+    setChallengeOpen(false)
+    // A native close request or the arrow still needs to leave the Challenge entry.
+    if (window.history.state?.queensChallenge === challengeEntry) window.history.back()
+  }
   const mine = scores?.entries.find(row => row.mine)
-  return <dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={close}>
+  return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={close}>
     <span className="dialog-seal"><Crown gold /></span><h1 id="scores-title">Board leaderboard</h1>
     {notice && <p className="score-notice">{notice}</p>}
     {error ? <><p role="alert">{error.message}</p>{!error.missing && <button onClick={() => setRetry(n => n + 1)}>Try again</button>}</> :
@@ -225,11 +281,13 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
           <button disabled={loading || offset + 25 >= scores.total} onClick={() => setOffset(n => n + 25)}>Next</button>
         </nav>}
       </>}
-    {scores && <LinkCopy url={leaderboardLink(board)} label="Board leaderboard link" />}
     <form method="dialog">
+      {scores && <button type="button" className="challenge-button" aria-haspopup="dialog" onClick={openChallenge}>
+        <ToolbarIcon name="share" />Challenge</button>}
       {replaySeed !== undefined && <a className="replay-link" href={location.pathname + '?replay=' + replaySeed}
         target="_blank" rel="noopener" aria-label="Replay board (opens in a new tab)"><Icon name="reset" />Replay board</a>}
       <button className="primary" autoFocus>{closeLabel}</button>
     </form>
   </dialog>
+  {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} dialog={challenge} close={closeChallenge} />}</>
 }

@@ -29,7 +29,7 @@ function readPreferences() {
   } catch { return { sound: true, confetti: true } }
 }
 
-function ToolbarIcon({ name }: { name: 'share' | 'settings' | 'download' | 'close' | 'link' }) {
+export function ToolbarIcon({ name }: { name: 'share' | 'settings' | 'download' | 'close' | 'link' }) {
   const artwork = {
     share: <><circle cx="18" cy="5" r="2.6" /><circle cx="5" cy="12" r="2.6" /><circle cx="18" cy="19" r="2.6" /><path d="m7.4 10.7 8.2-4.4M7.4 13.3l8.2 4.4" /></>,
     settings: <><path d="m9.5 3-.5 2-2 1-2-.6-2 3.3 1.5 1.5v3L3 14.7 5 18l2-.6 2 1 .5 2h4.1l.5-2 2-1 2 .6 2-3.3-1.5-1.5v-3L20.1 8.7l-2-3.3-2 .6-2-1-.5-2Z"/><circle cx="11.6" cy="11.7" r="3" /></>,
@@ -40,20 +40,37 @@ function ToolbarIcon({ name }: { name: 'share' | 'settings' | 'download' | 'clos
   return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{artwork[name]}</svg>
 }
 
-export function LinkCopy({ url = gameUrl, label = 'Game link' }: { url?: string; label?: string }) {
+export async function shareLink(data: ShareData): Promise<boolean> {
+  if (!navigator.share || (navigator.canShare && !navigator.canShare(data))) return false
+  try {
+    await navigator.share(data)
+    return true
+  } catch (error) {
+    return error instanceof DOMException && error.name === 'AbortError'
+  }
+}
+
+export function LinkCopy({ url = gameUrl, label = 'Game link', hideUrl = false }: { url?: string; label?: string; hideUrl?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState('')
+  const [manualCopy, setManualCopy] = useState(false)
+  useEffect(() => {
+    if (manualCopy) input.current?.focus()
+  }, [manualCopy])
   async function copy() {
     try {
       await navigator.clipboard.writeText(url)
       setStatus('Link copied.')
     } catch {
-      input.current?.focus()
-      input.current?.select()
+      if (hideUrl && !manualCopy) setManualCopy(true)
+      else {
+        input.current?.focus()
+        input.current?.select()
+      }
       setStatus('Use your device’s Copy command to copy the selected link.')
     }
   }
-  return <div className="game-link-copy"><div><input ref={input} readOnly aria-label={label} value={url} onFocus={event => event.currentTarget.select()} />
+  return <div className="game-link-copy"><div><input ref={input} hidden={hideUrl && !manualCopy} readOnly aria-label={label} value={url} onFocus={event => event.currentTarget.select()} />
     <button type="button" onClick={copy}><ToolbarIcon name="link" />Copy link</button></div>
     <span role="status">{status}</span></div>
 }
@@ -128,12 +145,7 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
   }, [panel, install.checked, install.installed, install.visit, update.available])
 
   async function share() {
-    const data = { title: 'Queens', url: gameUrl }
-    if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
-      try { await navigator.share(data); return }
-      catch (error) { if (error instanceof DOMException && error.name === 'AbortError') return }
-    }
-    setPanel('share')
+    if (!await shareLink({ title: 'Queens', url: gameUrl })) setPanel('share')
   }
   function toggle(key: keyof typeof preferences) {
     const next = { ...preferences, [key]: !preferences[key] }
