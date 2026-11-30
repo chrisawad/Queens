@@ -294,9 +294,9 @@ test('timer, saved game, and an independently solved win survive reload', async 
   await waitMark(page, solution[0], 'queen')
   assert.ok(await elapsedSeconds(page) >= elapsed, 'elapsed time survives refresh')
   for (const index of solution.slice(1)) await doubleMark(page, index)
-  const promotion = page.getByRole('dialog', { name: 'Promote this board?' })
-  await promotion.getByLabel('Public name').waitFor()
-  await promotion.getByRole('button', { name: 'Not now' }).click()
+  const leaderboard = page.getByRole('dialog', { name: 'Leaderboard', exact: true })
+  await leaderboard.getByLabel('Public name').waitFor()
+  await leaderboard.getByRole('button', { name: 'Close leaderboard', exact: true }).click()
   const won = page.getByRole('heading', { name: 'Court complete!' })
   await won.waitFor()
   await page.waitForFunction(() => {
@@ -315,8 +315,8 @@ test('timer, saved game, and an independently solved win survive reload', async 
   await won.waitFor()
   assert.equal(await page.locator(`${cells}[data-mark="queen"]`).count(), 7)
   assert.equal(await timer.innerText(), finalTime)
-  await button(page, 'Promote').click()
-  await promotion.waitFor()
+  await button(page, 'Post time').click()
+  await leaderboard.getByLabel('Public name').waitFor()
 })
 
 test('Share and the canonical link use the public Queens URL, and Settings retains win choices', async t => {

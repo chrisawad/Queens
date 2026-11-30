@@ -24,7 +24,7 @@ The generator picks a seeded placement with a different column in each row and a
 
 ## Leaderboard games
 
-Choose **Standard game** to play with hints and a pausable clock. When you solve the board, **Promote to leaderboard** adds it to the ranked queue for other players. If you finish on your first run without hints, your Standard time becomes the **Opening time** under your public name. Reloading resumes the run. Using a hint, resetting, or replaying still lets you share the board without a score. Older saves can share the board too.
+Choose **Standard game** to play with hints and a pausable clock. Finish on your first run without hints to automatically add the board to the ranked queue and post your **Opening time**. The standings open after posting. If this browser needs a public name, you can enter it first. Reloading resumes the run. Using a hint, resetting, or replaying still lets you choose **Promote to leaderboard** to share the board without a score. Older saves can share the board too.
 
 You can also use **Settings → Promote board** while playing. An eligible finish then posts your opening time, asking for a public name if needed. The Worker validates the layout and queen positions. The browser tracks first-run eligibility, hint use, and the Standard timer. Only the original publisher can set the opening time, once. Repeated promotions keep the board’s original place in the queue.
 

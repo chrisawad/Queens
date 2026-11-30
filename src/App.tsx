@@ -7,9 +7,9 @@ import type { BoardSide } from './GameChrome'
 import { generatePuzzle } from './puzzle'
 import { checkpointSession, eligibleOpening, endOpeningEligibility, freshSession, hintFor, initSession, inspect, nextSeed, randomKey, replaySeed, savedElsewhere, saveSession, startStandard } from './session'
 import type { GameSession, Mark } from './session'
-import { linkedLeaderboard, promote, savedName, submit } from './leaderboard'
+import { linkedLeaderboard, promote, submit } from './leaderboard'
 import type { RankedAttempt } from './leaderboard'
-import { formatTime, HistoryDialog, messageFor, ModePicker, openingSkipExplanation, PromotionDialog, ScoreDialog } from './RankedPlay'
+import { formatTime, HistoryDialog, messageFor, ModePicker, OpeningScoreDialog, openingSkipExplanation, PromotionDialog, ScoreDialog } from './RankedPlay'
 import type { HistoryBoard } from './RankedPlay'
 
 const colors = [
@@ -219,6 +219,11 @@ export default function App() {
     setDismissedScore(ranked?.id ?? '')
   }
 
+  function showScoreHistory() {
+    closeScores()
+    setHistoryOpen(true)
+  }
+
   function updateMarks(marks: Mark[], history: GameSession['history']) {
     setHint(null)
     const next = { ...game, marks, history, finished: inspect(puzzle, marks).won, elapsedMs: currentTime.current() }
@@ -228,13 +233,9 @@ export default function App() {
     }
     saveSession(next)
     setGame(next)
-    if (next.finished && next.promoted && !next.openingHandled) {
-      if (eligibleOpening(next)) {
-        const name = savedName()
-        if (name) void promoteBoard(next, true, name)
-      } else {
-        setShowScores(true)
-      }
+    if (next.finished && !game.finished) {
+      setPromotion('')
+      if (next.promoted && !next.openingHandled && !eligibleOpening(next)) setShowScores(true)
     }
   }
   function cycle(cell: number) {
@@ -381,7 +382,7 @@ export default function App() {
           {game.finished && isReplay ? <button onClick={() => startBoard(false)}><Icon name="reset" />Replay</button> :
             game.finished ? <button aria-label={canPromoteWin ? undefined : 'View leaderboard scores'}
             onClick={() => canPromoteWin ? setPromotionDismissed(false) : setShowScores(true)}>
-            <Crown gold />{canPromoteWin ? (game.promoted ? 'Post time' : 'Promote') : 'Scores'}</button> :
+            <Crown gold />{canPromoteWin ? (canPostOpening ? 'Post time' : 'Promote') : 'Scores'}</button> :
             <button className="hint-button" disabled={game.finished || Boolean(game.ranked || game.choosing)} onClick={showHint}><Icon name="hint" />Hint</button>}
           <button disabled={Boolean(game.ranked && game.finished) || (!game.history.length && game.marks.every(mark => mark === 'empty'))} onClick={() => open('reset')}><Icon name="reset" />Reset</button>
         </div>
@@ -409,9 +410,11 @@ export default function App() {
       </aside>
     </main></div>
     <WinCelebration won={position.won} />
-    {canPromoteWin && !game.dismissedPromotion && !modal && !chromeOpen && !scoreBoard && !historyOpen &&
-      <PromotionDialog game={game} eligible={canPostOpening} busy={promoting} error={promotion}
-        promote={name => void promoteBoard(game, true, name)} dismiss={() => setPromotionDismissed(true)} />}
+    {canPromoteWin && !game.dismissedPromotion && !modal && !chromeOpen && !scoreBoard && !historyOpen && (
+      canPostOpening ? <OpeningScoreDialog key={game.standardRun} busy={promoting} error={promotion}
+        post={name => void promoteBoard(game, true, name)} dismiss={() => setPromotionDismissed(true)} /> :
+        <PromotionDialog game={game} busy={promoting} error={promotion}
+          promote={() => void promoteBoard(game, true)} dismiss={() => setPromotionDismissed(true)} />)}
     {historyOpen && !chromeOpen && !modal && <HistoryDialog regionColors={regionColors}
       selectBoard={setHistoryBoard} close={() => { setHistoryBoard(null); setHistoryOpen(false) }} />}
     {scoreBoard && !chromeOpen && !modal &&
@@ -420,7 +423,7 @@ export default function App() {
         verify={isGameStandings && ranked ? verifyScore : undefined}
         notice={isGameStandings ? scoreNotice || standardScoreNotice : undefined}
         replaySeed={sharedBoard ? undefined : historyBoard?.seed}
-        fromHistory={!sharedBoard && historyBoard !== null} close={closeScores} />}
+        fromHistory={!sharedBoard && historyBoard !== null} close={closeScores} showHistory={showScoreHistory} />}
     <dialog ref={dialog} aria-labelledby="dialog-title" onClose={close}>
       {modal === 'help' ? <>
         <span className="dialog-seal"><Crown gold /></span><h1 id="dialog-title">How to play</h1><RuleList />

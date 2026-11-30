@@ -157,29 +157,61 @@ export function openingSkipExplanation(game: GameSession) {
   }
 }
 
-export function PromotionDialog({ game, eligible, busy, error, promote, dismiss }: {
-  game: GameSession; eligible: boolean; busy: boolean; error: string; promote: (name: string) => void; dismiss: () => void
+export function PromotionDialog({ game, busy, error, promote, dismiss }: {
+  game: GameSession; busy: boolean; error: string; promote: () => void; dismiss: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [name] = useState(savedName)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog className="promotion-dialog" ref={dialog} aria-labelledby="promotion-title" onClose={dismiss}
+    onCancel={event => { if (busy) event.preventDefault() }}>
+    <header className="dialog-close-heading">
+      <h1 id="promotion-title">Promote this board?</h1>
+      <form method="dialog">
+        <button className="dialog-icon-button" aria-label="Close promotion" disabled={busy}><Icon name="cross" /></button>
+      </form>
+    </header>
+    <p>{name ? `${name}, you` : 'You'} beat this board in <strong>{scoreTime(Math.round(game.elapsedMs))}</strong>.{' '}
+      Your time won’t be posted because {openingSkipExplanation(game)}.</p>
+    <form onSubmit={event => { event.preventDefault(); promote() }}>
+      {error && <p role="alert">{error}</p>}
+      <button className="primary" autoFocus disabled={busy}>{busy ? 'Posting…' : 'Promote to leaderboard'}</button>
+    </form>
+  </dialog>
+}
+
+export function OpeningScoreDialog({ busy, error, post, dismiss }: {
+  busy: boolean; error: string; post: (name: string) => void; dismiss: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [existingName] = useState(savedName)
   const [name, setName] = useState(existingName)
+  const [autoPost, setAutoPost] = useState(Boolean(existingName))
+  const posting = busy || (autoPost && !error)
   useEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog className="promotion-dialog" ref={dialog} aria-labelledby="promotion-title"
-    onCancel={event => { event.preventDefault(); if (!busy) dismiss() }}>
-    <span className="dialog-seal"><Crown gold /></span>
-    <h1 id="promotion-title">{game.promoted ? 'Set the opening time?' : 'Promote this board?'}</h1>
-    <p>You solved it in <strong>{scoreTime(Math.round(game.elapsedMs))}</strong>. {eligible
-      ? 'You finished your first run without hints. Your time will be the first one to beat.'
-      : `Your time won’t be posted because ${openingSkipExplanation(game)}.`}</p>
-    <form onSubmit={event => { event.preventDefault(); promote(name.trim()) }}>
-      {eligible && !existingName && <label>Public name<input autoComplete="nickname" required autoFocus maxLength={24}
+  useEffect(() => {
+    if (autoPost && !busy && !error) {
+      setAutoPost(false)
+      post(existingName)
+    }
+  }, [autoPost, existingName, busy, error, post])
+
+  return <dialog className="opening-score-dialog" ref={dialog} aria-labelledby="opening-score-title" onClose={dismiss}
+    onCancel={event => { if (posting) event.preventDefault() }}>
+    <header className="dialog-close-heading">
+      <h1 id="opening-score-title">Leaderboard</h1>
+      <form method="dialog">
+        <button className="dialog-icon-button" aria-label="Close leaderboard" disabled={posting}><Icon name="cross" /></button>
+      </form>
+    </header>
+    {posting ? <p role="status">Posting your time…</p> : <form onSubmit={event => { event.preventDefault(); post(name.trim()) }}>
+      {!existingName && <label>Public name<input autoComplete="nickname" required autoFocus maxLength={24}
         value={name} onChange={event => setName(event.target.value)} /></label>}
-      {eligible && existingName && <p>Posting as <strong>{existingName}</strong>.</p>}
       {error && <p role="alert">{error}</p>}
-      <div className="promotion-actions"><button type="button" disabled={busy} onClick={dismiss}>Not now</button>
-        <button className="primary" autoFocus={!eligible || Boolean(existingName)} disabled={busy || (eligible && !name.trim())}>
-          {busy ? 'Posting…' : game.promoted ? 'Post opening time' : 'Promote to leaderboard'}</button></div>
-    </form>
+      <button className="primary" autoFocus={Boolean(existingName)} disabled={!name.trim()}>
+        {error ? 'Try again' : 'Post time'}
+      </button>
+    </form>}
   </dialog>
 }
 
@@ -215,8 +247,9 @@ function ChallengeDialog({ url, dialog, close }: {
   </dialog>
 }
 
-export function ScoreDialog({ board, personal, verify, close, notice, replaySeed, fromHistory = false }: {
-  board: number; personal: boolean; verify?: () => Promise<Standings>; close: () => void; notice?: string; replaySeed?: number; fromHistory?: boolean
+export function ScoreDialog({ board, personal, verify, close, showHistory, notice, replaySeed, fromHistory = false }: {
+  board: number; personal: boolean; verify?: () => Promise<Standings>; close: () => void; showHistory: () => void
+  notice?: string; replaySeed?: number; fromHistory?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [scores, setScores] = useState<Standings | null>(null)
@@ -266,12 +299,11 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
   }
   const mine = scores?.entries.find(row => row.mine)
   return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={close}>
-    <header className={fromHistory ? 'dialog-close-heading' : undefined}>
-      {!fromHistory && <span className="dialog-seal"><Crown gold /></span>}
+    <header className="dialog-close-heading">
       <h1 id="scores-title">Leaderboard</h1>
-      {fromHistory && <form method="dialog">
-        <button className="dialog-icon-button" aria-label="Close leaderboard" autoFocus><Icon name="cross" /></button>
-      </form>}
+      <form method="dialog">
+        <button className="dialog-icon-button" aria-label="Close leaderboard" autoFocus={fromHistory}><Icon name="cross" /></button>
+      </form>
     </header>
     {notice && <p className="score-notice">{notice}</p>}
     {error ? <><p role="alert">{error.message}</p>{!error.missing && <button onClick={() => setRetry(n => n + 1)}>Try again</button>}</> :
@@ -292,7 +324,7 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
         <ToolbarIcon name="share" />Challenge</button>}
       {replaySeed !== undefined && <a className="replay-link" href={location.pathname + '?replay=' + replaySeed}
         target="_blank" rel="noopener" aria-label="Replay board (opens in a new tab)"><Icon name="reset" />Replay board</a>}
-      {!fromHistory && <button className="primary" autoFocus>Done</button>}
+      {!fromHistory && <button type="button" className="primary" autoFocus onClick={showHistory}>History</button>}
     </form>
   </dialog>
   {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} dialog={challenge} close={closeChallenge} />}</>
