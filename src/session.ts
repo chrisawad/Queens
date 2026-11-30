@@ -8,6 +8,7 @@ export interface GameSession {
   // Older saves have no mode fields and resume as standard games.
   choosing?: string
   ranked?: RankedAttempt
+  rankedForfeit?: 'hint' | 'reset'
   promoted?: number
   standardRun?: string
   dismissedPromotion?: boolean
@@ -102,6 +103,7 @@ function validSession(data: unknown): data is GameSession {
       && /^[0-9a-f]{64}$/.test(data.ranked.id) && data.ranked.version === 1
       && isIntegerInRange(data.ranked.board, 1, Number.MAX_SAFE_INTEGER)
       && isIntegerInRange(data.ranked.localStart, 1, Number.MAX_SAFE_INTEGER)))
+    && (data.rankedForfeit === undefined || (data.ranked !== undefined && (data.rankedForfeit === 'hint' || data.rankedForfeit === 'reset')))
     && (data.promoted === undefined || isIntegerInRange(data.promoted, 1, Number.MAX_SAFE_INTEGER))
     && (data.standardRun === undefined || (typeof data.standardRun === 'string' && /^[0-9a-f]{64}$/.test(data.standardRun)))
     && (data.dismissedPromotion === undefined || typeof data.dismissedPromotion === 'boolean')

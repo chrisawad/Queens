@@ -16,10 +16,15 @@ export function formatTime(ms: number) {
 export const messageFor = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
 
 type RankedStart = Awaited<ReturnType<typeof startRanked>>
-export function ModePicker({ requestId, onChoose }: { requestId: string; onChoose: (start?: RankedStart) => void }) {
+export function ModePicker({ requestId, onChoose, leaderboardFirst, onLeaderboardFirstChange }: {
+  requestId: string; onChoose: (start?: RankedStart) => void
+  leaderboardFirst: boolean; onLeaderboardFirstChange: (enabled: boolean) => void
+}) {
+  // Each board takes the preference in effect when its chooser opens.
+  const [autoStart] = useState(leaderboardFirst)
   const [name, setName] = useState(savedName)
   const [editing, setEditing] = useState(false)
-  const [checking, setChecking] = useState(() => Boolean(savedName()) || !navigator.onLine)
+  const [checking, setChecking] = useState(() => autoStart || Boolean(savedName()) || !navigator.onLine)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const live = useRef(false)
@@ -28,15 +33,24 @@ export function ModePicker({ requestId, onChoose }: { requestId: string; onChoos
     let current = true
     async function check() {
       if (!navigator.onLine) { onChoose(); return }
-      if (!savedName()) return
+      const rememberedName = savedName()
+      if (!autoStart && !rememberedName) return
       try {
-        if (!await available(requestId) && current) { onChoose(null); return }
+        if (autoStart && rememberedName) {
+          const start = await startRanked(requestId, rememberedName)
+          if (current) onChoose(start)
+          return
+        }
+        const hasBoard = await available(requestId)
+        if (!current) return
+        if (!hasBoard) { onChoose(null); return }
+        if (autoStart) setEditing(true)
       } catch (cause) { if (current) setError(messageFor(cause)) }
       if (current) setChecking(false)
     }
     void check()
     return () => { live.current = false; current = false }
-  }, [onChoose, requestId])
+  }, [autoStart, onChoose, requestId])
   async function begin() {
     if (busy) return
     if (!name.trim()) { setEditing(true); return }
@@ -47,10 +61,12 @@ export function ModePicker({ requestId, onChoose }: { requestId: string; onChoos
       if (live.current) onChoose(start)
     } catch (cause) { if (live.current) { setError(messageFor(cause)); setBusy(false) } }
   }
+  const startingAutomatically = autoStart && checking
   return <section className="mode-picker" aria-labelledby="mode-heading">
     <div className="mode-content"><span className="mode-seal"><Crown gold /></span>
-      <h2 id="mode-heading">{editing ? 'Your leaderboard name' : 'Choose your game'}</h2>
-      {editing ? <form onSubmit={event => { event.preventDefault(); void begin() }}>
+      <h2 id="mode-heading">{startingAutomatically ? 'Leaderboard' : editing ? 'Your leaderboard name' : 'Choose your game'}</h2>
+      {startingAutomatically ? <p role="status">Looking for your next leaderboard board…</p> :
+        editing ? <form onSubmit={event => { event.preventDefault(); void begin() }}>
         <label htmlFor="player-name">Public name</label>
         <input id="player-name" autoComplete="nickname" autoFocus required maxLength={24} value={name}
           onChange={event => setName(event.target.value)} aria-describedby="name-help" />
@@ -59,10 +75,12 @@ export function ModePicker({ requestId, onChoose }: { requestId: string; onChoos
         <button type="button" className="mode-back" disabled={busy} onClick={() => setEditing(false)}>Back</button>
       </form> : <>
         <button type="button" className="mode-option" disabled={busy} onClick={() => onChoose()}><Icon name="grid" />
-          <span><b>Standard game</b><small>Play at your pace, with hints.</small></span></button>
+          <span><b>Standard</b><small>Play at your pace, with hints.</small></span></button>
         {!checking && <button type="button" className="mode-option ranked" disabled={busy} onClick={begin}><Crown gold />
-          <span><b>Leaderboard game</b><small>{busy ? 'Starting…' : 'Race the clock on the next board. No hints.'}</small></span></button>}
+          <span><b>Leaderboard</b><small>{busy ? 'Starting…' : 'Race the clock on the next board.'}</small></span></button>}
         {checking && <p role="status">Checking for a ranked board…</p>}
+        <label className="mode-preference"><input type="checkbox" checked={leaderboardFirst}
+          onChange={event => onLeaderboardFirstChange(event.target.checked)} />Always play leaderboard games first</label>
       </>}
       {error && <p role="alert">{error}</p>}
     </div>
@@ -161,49 +179,19 @@ export function openingSkipExplanation(game: GameSession) {
   }
 }
 
-export function PromotionDialog({ game, busy, error, promote, dismiss }: {
-  game: GameSession; busy: boolean; error: string; promote: () => void; dismiss: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [name] = useState(savedName)
-  useEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog className="promotion-dialog" ref={dialog} aria-labelledby="promotion-title" onClose={dismiss}
-    onCancel={event => { if (busy) event.preventDefault() }}>
-    <header className="dialog-close-heading">
-      <h1 id="promotion-title">Promote this board?</h1>
-      <form method="dialog">
-        <button className="dialog-icon-button" aria-label="Close promotion" disabled={busy}><Icon name="cross" /></button>
-      </form>
-    </header>
-    <p>{name ? `${name}, you` : 'You'} beat this board in <strong>{scoreTime(Math.round(game.elapsedMs))}</strong>.{' '}
-      Your time won’t be posted because {openingSkipExplanation(game)}.</p>
-    <form onSubmit={event => { event.preventDefault(); promote() }}>
-      {error && <p role="alert">{error}</p>}
-      <button className="primary" autoFocus disabled={busy}>{busy ? 'Posting…' : 'Promote to leaderboard'}</button>
-    </form>
-  </dialog>
-}
-
 export function OpeningScoreDialog({ busy, error, post, dismiss }: {
   busy: boolean; error: string; post: (name: string) => void; dismiss: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [existingName] = useState(savedName)
   const [name, setName] = useState(existingName)
-  const [autoPost, setAutoPost] = useState(Boolean(existingName))
-  const posting = busy || (autoPost && !error)
+  const posting = busy || (Boolean(existingName) && !error)
   useEffect(() => { dialog.current?.showModal() }, [])
-  useEffect(() => {
-    if (autoPost && !busy && !error) {
-      setAutoPost(false)
-      post(existingName)
-    }
-  }, [autoPost, existingName, busy, error, post])
 
   return <dialog className="opening-score-dialog" ref={dialog} aria-labelledby="opening-score-title" onClose={dismiss}
     onCancel={event => { if (posting) event.preventDefault() }}>
     <header className="dialog-close-heading">
-      <h1 id="opening-score-title">Leaderboard</h1>
+      <h1 className="leaderboard-title" id="opening-score-title"><Crown gold />Leaderboard</h1>
       <form method="dialog">
         <button className="dialog-icon-button" aria-label="Close leaderboard" disabled={posting}><Icon name="cross" /></button>
       </form>
@@ -304,9 +292,9 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
   const mine = scores?.entries.find(row => row.mine)
   return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={close}>
     <header className="dialog-close-heading">
-      <h1 id="scores-title">Leaderboard</h1>
+      <h1 className="leaderboard-title" id="scores-title"><Crown gold />Leaderboard</h1>
       <form method="dialog">
-        <button className="dialog-icon-button" aria-label="Close leaderboard" autoFocus={fromHistory}><Icon name="cross" /></button>
+        <button className="dialog-icon-button" aria-label="Close leaderboard"><Icon name="cross" /></button>
       </form>
     </header>
     {notice && <p className="score-notice">{notice}</p>}
@@ -323,12 +311,14 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
           <button disabled={loading || offset + 25 >= scores.total} onClick={() => setOffset(n => n + 25)}>Next</button>
         </nav>}
       </>}
-    <form method="dialog">
-      {scores && <button type="button" className="challenge-button" aria-haspopup="dialog" onClick={openChallenge}>
+    <form className="score-actions" method="dialog">
+      {scores && <button type="button" className="score-action" aria-haspopup="dialog" onClick={openChallenge}>
         <ToolbarIcon name="share" />Challenge</button>}
+      {!fromHistory && <button type="button" className="score-action" aria-haspopup="dialog" onClick={showHistory}>
+        <Icon name="time" />History</button>}
       {replaySeed !== undefined && <a className="replay-link" href={location.pathname + '?replay=' + replaySeed}
         target="_blank" rel="noopener" aria-label="Replay board (opens in a new tab)"><Icon name="reset" />Replay board</a>}
-      {!fromHistory && <button type="button" className="primary" autoFocus onClick={showHistory}>History</button>}
+      <button className="primary" autoFocus>Back</button>
     </form>
   </dialog>
   {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} dialog={challenge} close={closeChallenge} />}</>

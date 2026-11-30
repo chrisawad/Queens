@@ -7,9 +7,9 @@ import type { BoardSide } from './GameChrome'
 import { generatePuzzle } from './puzzle'
 import { checkpointSession, eligibleOpening, endOpeningEligibility, freshSession, hintFor, initSession, inspect, nextSeed, randomKey, replaySeed, savedElsewhere, saveSession, startStandard } from './session'
 import type { GameSession, Mark } from './session'
-import { linkedLeaderboard, promote, submit } from './leaderboard'
+import { linkedLeaderboard, promote, savedName, submit } from './leaderboard'
 import type { RankedAttempt } from './leaderboard'
-import { formatTime, HistoryDialog, messageFor, ModePicker, OpeningScoreDialog, openingSkipExplanation, PromotionDialog, ScoreDialog } from './RankedPlay'
+import { formatTime, HistoryDialog, messageFor, ModePicker, OpeningScoreDialog, openingSkipExplanation, ScoreDialog } from './RankedPlay'
 import type { HistoryBoard } from './RankedPlay'
 
 const colors = [
@@ -23,15 +23,20 @@ const colors = [
 ]
 const regionColors = colors.map(([, color]) => color)
 const isReplay = replaySeed !== null
+const leaderboardFirstKey = 'queens.leaderboardFirst'
 const nextMark: Record<Mark, Mark> = { empty: 'x', x: 'queen', queen: 'empty' }
 const rules = [
   { icon: 'lines', title: 'Rows & columns', detail: 'Place one queen in each row and column.' },
   { icon: 'regions', title: 'Color regions', detail: 'Each colored region needs exactly one queen.' },
   { icon: 'space', title: 'Give queens space', detail: 'Queens cannot touch, even at the corners.' },
 ] as const
-type Modal = 'help' | 'reset' | 'new' | null
+type Modal = 'help' | 'hint' | 'reset' | 'new' | null
 
-// Only standard games pause when the document is hidden or a dialog opens.
+function readLeaderboardFirst() {
+  try { return localStorage.getItem(leaderboardFirstKey) === 'true' } catch { return false }
+}
+
+// Runs eligible for a ranked time keep counting through dialogs and hidden tabs.
 function useClock(game: GameSession, paused: boolean) {
   const [display, setDisplay] = useState(game.elapsedMs)
   const currentTime = useRef(() => game.elapsedMs)
@@ -39,8 +44,9 @@ function useClock(game: GameSession, paused: boolean) {
   useEffect(() => {
     let bank = lastPosition.current.game === game ? lastPosition.current.elapsedMs : game.elapsedMs
     let started: number | null = null
-    const read = () => game.ranked
-      ? (game.finished ? game.elapsedMs : Math.max(0, Date.now() - game.ranked.localStart))
+    const ranked = game.rankedForfeit ? undefined : game.ranked
+    const read = () => ranked
+      ? (game.finished ? game.elapsedMs : Math.max(0, Date.now() - ranked.localStart))
       : bank + (started === null ? 0 : performance.now() - started)
     currentTime.current = read
     const checkpoint = () => {
@@ -50,7 +56,7 @@ function useClock(game: GameSession, paused: boolean) {
     }
     const visibility = () => {
       bank = read()
-      started = document.hidden || game.finished || game.choosing || (paused && !game.ranked) ? null : performance.now()
+      started = document.hidden || game.finished || game.choosing || (paused && !ranked) ? null : performance.now()
       checkpoint()
     }
     visibility()
@@ -76,6 +82,7 @@ function RuleList() {
 export default function App() {
   const [game, setGame] = useState(initSession)
   const [boardSide, setBoardSide] = useState(readBoardSide)
+  const [leaderboardFirst, setLeaderboardFirst] = useState(readLeaderboardFirst)
   const puzzle = useMemo(() => generatePuzzle(game.seed), [game.seed])
   const position = useMemo(() => inspect(puzzle, game.marks), [puzzle, game.marks])
   const [hint, setHint] = useState<ReturnType<typeof hintFor>>(null)
@@ -91,61 +98,73 @@ export default function App() {
   const [verifiedAttempt, setVerifiedAttempt] = useState('')
   const [promotion, setPromotion] = useState('')
   const [promoting, setPromoting] = useState(false)
+  const promotionPending = useRef(false)
   const [queueCaughtUp, setQueueCaughtUp] = useState(false)
   const [scoreNotice, setScoreNotice] = useState('')
   const currentGame = useRef(game)
   currentGame.current = game
+  const { choosing, ranked, rankedForfeit, seed, elapsedMs } = game
+  const timedAttempt = rankedForfeit ? undefined : ranked
   const canPostOpening = eligibleOpening(game)
-  const canPromoteWin = game.finished && !isReplay && !game.ranked && (!game.promoted || canPostOpening)
+  const openingName = canPostOpening && !game.dismissedPromotion ? savedName() : ''
+  const canShowOpening = canPostOpening && Boolean(game.promoted || openingName)
+  const autoPromote = game.finished && !isReplay && !ranked && !game.promoted
+  const promotionFailed = autoPromote && Boolean(promotion) && !canShowOpening
   const board = useRef<HTMLDivElement>(null)
   const { display, currentTime } = useClock(game, Boolean(modal || sharedBoard) || chromeOpen || showScores || historyOpen)
   const boardNumber = String(game.ranked?.board ?? game.number).padStart(3, '0')
-  const { ranked, seed, elapsedMs } = game
   const verifyScore = useCallback(async () => {
-    const scores = await submit(ranked!, seed, puzzle.regions, position.queens, elapsedMs)
-    setVerifiedAttempt(ranked!.id)
+    const scores = await submit(timedAttempt!, seed, puzzle.regions, position.queens, elapsedMs)
+    setVerifiedAttempt(timedAttempt!.id)
     return scores
-  }, [ranked, seed, puzzle, position.queens, elapsedMs])
+  }, [timedAttempt, seed, puzzle, position.queens, elapsedMs])
   const activeScores = showScores || Boolean(ranked && game.finished && dismissedScore !== ranked.id)
   const scoreBoard = sharedBoard ?? historyBoard?.board ?? (!historyOpen && activeScores ? ranked?.board ?? game.promoted : undefined)
   const isGameStandings = !sharedBoard && !historyOpen
   const standardScoreNotice = !ranked && game.finished && game.promoted && !game.openingHandled && !canPostOpening
     ? `This board is on the leaderboard. Your time wasn’t posted because ${openingSkipExplanation(game)}.`
     : ''
+  const rankedScoreNotice = rankedForfeit
+    ? `Your time wasn’t posted because you ${rankedForfeit === 'hint' ? 'used a hint' : 'reset the board'}.`
+    : ''
   const chooseMode = useCallback((start?: { seed: number; attempt: RankedAttempt } | null) => {
+    if (!choosing || currentGame.current.choosing !== choosing) return
     setQueueCaughtUp(start === null)
     setGame(previous => {
-      if (!previous.choosing) return previous
+      if (previous.choosing !== choosing) return previous
       const next = freshSession(start?.seed ?? previous.seed, previous.number)
       if (start) next.ranked = start.attempt
-      else startStandard(next, previous.choosing)
+      else startStandard(next, choosing)
       saveSession(next)
       return next
     })
-  }, [])
-  async function promoteBoard(session: GameSession, fromWin = false, name?: string) {
-    if (isReplay || promoting) return
+  }, [choosing])
+  const promoteBoard = useCallback(async (session: GameSession, name?: string) => {
+    if (isReplay || promotionPending.current || savedElsewhere()) return
+    const sameBoard = (current: GameSession) =>
+      current.seed === session.seed && current.number === session.number && !current.ranked && !current.choosing
+    promotionPending.current = true
     setPromoting(true)
     setPromotion('')
     try {
-      const opening = fromWin && eligibleOpening(session) ? {
+      const opening = name && eligibleOpening(session) ? {
         elapsedMs: Math.max(1, Math.round(session.elapsedMs)), regions: puzzle.regions,
         queens: inspect(puzzle, session.marks).queens, firstRun: true as const, hintsUsed: false as const,
       } : undefined
       const result = await promote(session.seed, opening, opening ? name : undefined)
       const current = currentGame.current
-      if (current.seed !== session.seed || current.number !== session.number || current.ranked || current.choosing || savedElsewhere()) return
+      if (!sameBoard(current) || savedElsewhere()) return
       setGame(previous => {
-        if (previous.seed !== session.seed || previous.ranked || previous.choosing || previous.number !== session.number) return previous
+        if (!sameBoard(previous)) return previous
         const next = { ...previous, promoted: result.id, elapsedMs: previous.finished ? previous.elapsedMs : currentTime.current() }
-        if (fromWin) {
+        if (opening) {
           next.dismissedPromotion = true
-          next.openingHandled = Boolean(opening)
+          next.openingHandled = true
         }
         saveSession(next)
         return next
       })
-      if (current.finished && (fromWin || !eligibleOpening(current))) {
+      if (current.finished && (opening || !eligibleOpening(current))) {
         if (!opening) {
           setScoreNotice(`Board added to the leaderboard. Your time wasn’t posted because ${openingSkipExplanation(current)}.`)
         } else {
@@ -155,10 +174,18 @@ export default function App() {
         }
         setShowScores(true)
       }
-    } catch (error) { setPromotion(messageFor(error)) }
-    finally { setPromoting(false) }
-  }
-  function setPromotionDismissed(dismissed: boolean) {
+    } catch (error) {
+      if (sameBoard(currentGame.current) && !savedElsewhere()) setPromotion(messageFor(error))
+    } finally {
+      promotionPending.current = false
+      setPromoting(false)
+    }
+  }, [currentTime, puzzle])
+  useEffect(() => {
+    if (!promoting && !promotion && (autoPromote || openingName)) void promoteBoard(game, openingName || undefined)
+  }, [autoPromote, game, openingName, promoteBoard, promoting, promotion])
+
+  function setOpeningDismissed(dismissed: boolean) {
     const next = { ...game, dismissedPromotion: dismissed }
     saveSession(next)
     setGame(next)
@@ -168,7 +195,8 @@ export default function App() {
     const clue = hintFor(puzzle, game.marks)
     if (!clue) return
     const next = { ...game, elapsedMs: currentTime.current() }
-    if (!isReplay) endOpeningEligibility(next, 'hint')
+    if (ranked) next.rankedForfeit ??= 'hint'
+    else if (!isReplay) endOpeningEligibility(next, 'hint')
     saveSession(next)
     setGame(next)
     setHint(clue)
@@ -177,9 +205,24 @@ export default function App() {
     setBoardSide(side)
     saveBoardSide(side)
   }
+  function changeLeaderboardFirst(enabled: boolean) {
+    setLeaderboardFirst(enabled)
+    try { localStorage.setItem(leaderboardFirstKey, String(enabled)) } catch { /* Keep the preference for this visit. */ }
+  }
+  useEffect(() => {
+    function syncPreference({ key }: StorageEvent) {
+      if (key === leaderboardFirstKey || key === null) setLeaderboardFirst(readLeaderboardFirst())
+    }
+    window.addEventListener('storage', syncPreference)
+    return () => window.removeEventListener('storage', syncPreference)
+  }, [])
   useEffect(() => {
     function resume() {
       if (document.hidden || !savedElsewhere()) return
+      if (dialog.current?.open) {
+        dialog.current.close('cancel')
+        setModal(null)
+      }
       setHint(null)
       setShowScores(false)
       setPromotion('')
@@ -276,8 +319,10 @@ export default function App() {
     const next = freshSession(seed, game.number + (replace ? 1 : 0))
     if (replace && navigator.onLine) next.choosing = randomKey()
     if (replace && !next.choosing) startStandard(next, randomKey())
-    if (!replace && !game.ranked && !isReplay) endOpeningEligibility(next, 'reset')
-    if (!replace && game.ranked) next.ranked = game.ranked
+    if (!replace && ranked) {
+      next.ranked = ranked
+      next.rankedForfeit = rankedForfeit ?? 'reset'
+    } else if (!replace && !isReplay) endOpeningEligibility(next, 'reset')
     if (!replace && game.promoted) {
       next.promoted = game.promoted
       next.openingHandled = game.openingHandled
@@ -289,7 +334,7 @@ export default function App() {
     setGame(next)
   }
   function open(action: Exclude<Modal, null>) {
-    const scored = !game.ranked || verifiedAttempt === game.ranked.id
+    const scored = !timedAttempt || verifiedAttempt === timedAttempt.id
     if (action === 'new' && ((game.finished && scored) || (!game.ranked && game.marks.every(mark => mark === 'empty')))) {
       startBoard(true)
       return
@@ -300,7 +345,10 @@ export default function App() {
   function close() {
     const confirmed = dialog.current?.returnValue === 'confirm'
     if (dialog.current) dialog.current.returnValue = ''
-    if (confirmed && (modal === 'new' || modal === 'reset')) startBoard(modal === 'new')
+    if (confirmed && !savedElsewhere()) {
+      if (modal === 'new' || modal === 'reset') startBoard(modal === 'new')
+      if (modal === 'hint') showHint()
+    }
     setModal(null)
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, cell: number) {
@@ -327,6 +375,7 @@ export default function App() {
         <button className="primary" aria-label={isReplay ? 'Restart replay' : 'New board'} onClick={() => open(isReplay ? 'reset' : 'new')}>
           <Icon name={isReplay ? 'reset' : 'plus'} /><span className="new-label">{isReplay ? 'Restart' : 'New board'}</span></button>
         <GameChrome boardSide={boardSide} onBoardSideChange={changeBoardSide}
+          leaderboardFirst={leaderboardFirst} onLeaderboardFirstChange={changeLeaderboardFirst}
           beforeUpdate={() => checkpointSession({ ...game, elapsedMs: currentTime.current() })} onDialogChange={setChromeOpen}
           onLeaderboardHistory={() => setHistoryOpen(true)}
           boardAction={!isReplay && !game.choosing && !game.ranked && !game.finished && (
@@ -344,8 +393,8 @@ export default function App() {
         <div className="board-heading">
           <div><div className="board-size"><Icon name="grid" />7 × 7 logic puzzle</div>
             <h2 id="board-title">{isReplay ? 'Practice replay' : <>Board <span>{boardNumber}</span></>}</h2></div>
-          <div className="timer" role="timer" aria-label={game.ranked ? 'Leaderboard elapsed time' : 'Elapsed time'}>
-            {game.ranked ? <Crown gold /> : <Icon name="time" />}{formatTime(display)}</div>
+          <div className="timer" role="timer" aria-label={timedAttempt ? 'Leaderboard elapsed time' : 'Elapsed time'}>
+            {timedAttempt ? <Crown gold /> : <Icon name="time" />}{formatTime(display)}</div>
         </div>
         <div className={'board-frame' + (position.won ? ' complete' : '')}>
           <div className="board-grid" inert={Boolean(game.choosing)} ref={board} {...handlers} role="group" aria-label={(isReplay ? 'Practice replay' : 'Board ' + boardNumber) + ', 7 rows and 7 columns'}>{puzzle.regions.map((region, cell) => {
@@ -369,10 +418,12 @@ export default function App() {
               {mark === 'queen' ? <Crown /> : mark === 'x' ? <Icon name="cross" /> : null}
             </button>
           })}</div>
-          {game.choosing && !sharedBoard && <ModePicker key={game.choosing} requestId={game.choosing} onChoose={chooseMode} />}
+          {choosing && !sharedBoard && <ModePicker key={choosing} requestId={choosing} onChoose={chooseMode}
+            leaderboardFirst={leaderboardFirst} onLeaderboardFirstChange={changeLeaderboardFirst} />}
         </div>
-        <div className={'board-note' + (hint ? ' hint-note' : position.reason ? ' conflict-note' : '')} role="status">
+        <div className={'board-note' + (hint ? ' hint-note' : position.reason ? ' conflict-note' : '')} role={promotionFailed ? 'alert' : 'status'}>
           {hint ? <><Icon name="hint" /><span>{hint.text}</span></> : position.reason ? <><Icon name="help" /><span>{position.reason}</span></> :
+            promotionFailed ? <span>{promotion}</span> :
             position.won ? <><Icon name="check" /><span>All seven queens are in place.</span></> :
             queueCaughtUp && !game.history.length ? <span>Ranked queue caught up. Playing Standard.</span> :
             <><Icon name="tap" /><span>Tap or drag for <b>×</b>, tap twice for <span className="tap-crown"><Crown />.</span></span></>}
@@ -380,10 +431,12 @@ export default function App() {
         <div className="board-tools" role="group" aria-label="Board controls">
           <button disabled={!game.history.length || Boolean(game.ranked && game.finished)} onClick={undo}><Icon name="undo" />Undo</button>
           {game.finished && isReplay ? <button onClick={() => startBoard(false)}><Icon name="reset" />Replay</button> :
-            game.finished ? <button aria-label={canPromoteWin ? undefined : 'View leaderboard scores'}
-            onClick={() => canPromoteWin ? setPromotionDismissed(false) : setShowScores(true)}>
-            <Crown gold />{canPromoteWin ? (canPostOpening ? 'Post time' : 'Promote') : 'Scores'}</button> :
-            <button className="hint-button" disabled={game.finished || Boolean(game.ranked || game.choosing)} onClick={showHint}><Icon name="hint" />Hint</button>}
+            game.finished ? <button disabled={autoPromote && !promotionFailed && !canShowOpening}
+              aria-label={promotionFailed ? 'Retry leaderboard promotion' : canShowOpening ? undefined : 'View leaderboard scores'}
+              onClick={() => promotionFailed ? void promoteBoard(game) : canShowOpening ? setOpeningDismissed(false) : setShowScores(true)}>
+              <Crown gold />{promotionFailed ? 'Retry' : canShowOpening ? 'Post time' : 'Scores'}</button> :
+            <button className="hint-button" disabled={Boolean(game.choosing)} aria-haspopup={timedAttempt ? 'dialog' : undefined}
+              onClick={() => timedAttempt ? open('hint') : showHint()}><Icon name="hint" />Hint</button>}
           <button disabled={Boolean(game.ranked && game.finished) || (!game.history.length && game.marks.every(mark => mark === 'empty'))} onClick={() => open('reset')}><Icon name="reset" />Reset</button>
         </div>
       </div>
@@ -410,21 +463,19 @@ export default function App() {
       </aside>
     </main></div>
     <WinCelebration won={position.won} />
-    {canPromoteWin && !game.dismissedPromotion && !modal && !chromeOpen && !scoreBoard && !historyOpen && (
-      canPostOpening ? <OpeningScoreDialog key={game.standardRun} busy={promoting} error={promotion}
-        post={name => void promoteBoard(game, true, name)} dismiss={() => setPromotionDismissed(true)} /> :
-        <PromotionDialog game={game} busy={promoting} error={promotion}
-          promote={() => void promoteBoard(game, true)} dismiss={() => setPromotionDismissed(true)} />)}
+    {canShowOpening && !game.dismissedPromotion && !modal && !chromeOpen && !scoreBoard && !historyOpen && (
+      <OpeningScoreDialog key={game.standardRun} busy={promoting} error={promotion}
+        post={name => void promoteBoard(game, name)} dismiss={() => setOpeningDismissed(true)} />)}
     {historyOpen && !chromeOpen && !modal && <HistoryDialog regionColors={regionColors}
       selectBoard={setHistoryBoard} close={() => { setHistoryBoard(null); setHistoryOpen(false) }} />}
     {scoreBoard && !chromeOpen && !modal &&
       <ScoreDialog key={(sharedBoard ? 'shared-' : historyBoard ? 'history-' : 'game-') + scoreBoard} board={scoreBoard}
         personal={!sharedBoard && Boolean(historyBoard || ranked || game.openingHandled)}
-        verify={isGameStandings && ranked ? verifyScore : undefined}
-        notice={isGameStandings ? scoreNotice || standardScoreNotice : undefined}
+        verify={isGameStandings && timedAttempt ? verifyScore : undefined}
+        notice={isGameStandings ? scoreNotice || rankedScoreNotice || standardScoreNotice : undefined}
         replaySeed={sharedBoard ? undefined : historyBoard?.seed}
         fromHistory={!sharedBoard && historyBoard !== null} close={closeScores} showHistory={showScoreHistory} />}
-    <dialog ref={dialog} aria-labelledby="dialog-title" onClose={close}>
+    <dialog ref={dialog} aria-labelledby="dialog-title" aria-describedby={modal === 'help' ? undefined : 'dialog-description'} onClose={close}>
       {modal === 'help' ? <>
         <span className="dialog-seal"><Crown gold /></span><h1 id="dialog-title">How to play</h1><RuleList />
         <h2>Mark a square</h2>
@@ -437,13 +488,14 @@ export default function App() {
         <p className="keyboard-tip">Use the arrow keys to move and Enter or Space to mark a square.</p>
         <form method="dialog"><button className="primary" autoFocus>Got it</button></form>
       </> : <>
-        <span className="dialog-seal"><Icon name={modal === 'reset' ? 'reset' : 'grid'} /></span>
-        <h1 id="dialog-title">{modal === 'reset' ? 'Reset this board?' : 'Start a new board?'}</h1>
-        <p>{modal === 'reset' ? (game.ranked ? 'Clear your marks. The ranked clock keeps running.' : 'Clear your marks and restart the timer on this puzzle.') :
-          (game.ranked ? (game.finished ? 'Your score is awaiting verification. Starting a new board discards this pending result.' :
+        <span className="dialog-seal"><Icon name={modal === 'hint' ? 'hint' : modal === 'reset' ? 'reset' : 'grid'} /></span>
+        <h1 id="dialog-title">{modal === 'hint' ? 'Use a hint?' : modal === 'reset' ? 'Reset this board?' : 'Start a new board?'}</h1>
+        <p id="dialog-description">{modal === 'hint' ? 'If you use a hint, your time won’t be recorded on the leaderboard for this game.' :
+          modal === 'reset' ? (timedAttempt ? 'Resetting clears your marks. Your time won’t be recorded on the leaderboard for this game.' : 'Clear your marks and restart the timer on this puzzle.') :
+          (timedAttempt ? (game.finished ? 'Your score is awaiting verification. Starting a new board discards this pending result.' :
             'Leave this attempt and move on to a new board.') : 'Your current board and its marks will be replaced by a fresh puzzle.')}</p>
         <form method="dialog"><button value="cancel" autoFocus>Cancel</button>
-          <button className="primary" value="confirm">{modal === 'reset' ? 'Reset' : 'New board'}</button></form>
+          <button className="primary" value="confirm">{modal === 'hint' ? 'Use hint' : modal === 'reset' ? 'Reset' : 'New board'}</button></form>
       </>}
     </dialog>
   </div>

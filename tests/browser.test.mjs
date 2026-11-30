@@ -51,7 +51,7 @@ async function openGame(t, options = {}, url = base) {
     await screenshot(page, 'phone-install')
   }
   await dismissInstall(page)
-  await page.getByRole('button', { name: /Standard game/ }).click()
+  await page.getByRole('button', { name: /^Standard\b/ }).click()
   return { page, context }
 }
 
@@ -270,7 +270,7 @@ test('hints preserve marks, reset preserves the board, and replacing a game requ
   await waitMark(page, 0, 'x')
   await button(page, 'New board').click()
   await button(replace, 'New board').click()
-  await page.getByRole('button', { name: /Standard game/ }).click()
+  await page.getByRole('button', { name: /^Standard\b/ }).click()
   await page.getByRole('heading', { name: 'Board 002' }).waitFor()
   const next = await regions(page)
   assert.notDeepEqual(next, original)
@@ -627,6 +627,7 @@ for (const [label, width, height] of [
       const dialog = page.getByRole('dialog', { name: 'Settings' })
       const position = dialog.getByRole('group', { name: 'Landscape board position' })
       for (const side of ['Left', 'Right']) await screenTarget(position.getByRole('radio', { name: side }), width, height)
+      await screenTarget(dialog.getByRole('checkbox', { name: 'Play leaderboard first', exact: true }), width, height)
       await screenTarget(button(dialog, 'Done'), width, height)
       await screenshot(page, 'landscape-settings')
     }
@@ -733,7 +734,7 @@ test('Chromium installs Queens and launches a playable standalone window', async
   await page.goto(base)
   await ready(page)
   await dismissInstall(page)
-  await page.getByRole('button', { name: /Standard game/ }).click()
+  await page.getByRole('button', { name: /^Standard\b/ }).click()
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
   const manifest = await page.evaluate(async () => {
     const url = document.querySelector('link[rel="manifest"]').href

@@ -98,13 +98,16 @@ function InstallSteps({ embedded }: { embedded: boolean }) {
 interface ChromeProps {
   boardSide: BoardSide
   onBoardSideChange: (side: BoardSide) => void
+  leaderboardFirst: boolean
+  onLeaderboardFirstChange: (enabled: boolean) => void
   beforeUpdate: () => void
   onDialogChange: (open: boolean) => void
   onLeaderboardHistory: () => void
   boardAction?: ReactNode
 }
 
-export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialogChange, onLeaderboardHistory, boardAction }: ChromeProps) {
+export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onLeaderboardFirstChange,
+  beforeUpdate, onDialogChange, onLeaderboardHistory, boardAction }: ChromeProps) {
   const install = useInstallation()
   const update = useGameUpdate(beforeUpdate)
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -189,6 +192,8 @@ export function GameChrome({ boardSide, onBoardSideChange, beforeUpdate, onDialo
               </label>)}</div>
           </fieldset>
           <div className="chrome-options">
+            <label className="leaderboard-first-option">Play leaderboard first<input type="checkbox" checked={leaderboardFirst}
+              onChange={event => onLeaderboardFirstChange(event.target.checked)} /></label>
             <label>Win sound<input type="checkbox" checked={preferences.sound} onChange={() => toggle('sound')} /></label>
             <label>Win confetti<input type="checkbox" checked={preferences.confetti} onChange={() => toggle('confetti')} /></label>
           </div>
