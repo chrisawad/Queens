@@ -7,7 +7,9 @@ export type Standings = { board: number; total: number; entries: { rank: number;
 export type HistoryQuery = { filter: 'all' | 'promoted' | 'ranked' | 'unscored'; sort: 'newest' | 'oldest' | 'shortest' | 'longest' }
 export type HistoryCursor = { activity: number; board: number; elapsedMs: number | null }
 export type HistoryPage = {
-  boards: (HistoryCursor & { seed: number; promoted: number; rank: number | null; total: number })[]
+  boards: (HistoryCursor & {
+    seed: number; promoted: number; publisherName: string | null; hasPublisher: number; rank: number | null; total: number
+  })[]
   next: HistoryCursor | null
 }
 
@@ -69,21 +71,8 @@ async function request<T>(path: string, body?: object, authenticated = true): Pr
   if (!response.ok) throw new LeaderboardError(data.error || 'Leaderboard request failed.', data.code)
   return data
 }
-const cooldownKey = 'queens.leaderboard.nextCheck'
-let memoryDeadline = 0
-export function coolingDown() {
-  let deadline = memoryDeadline
-  try { deadline = Math.max(deadline, Number(localStorage.getItem(cooldownKey)) || 0) } catch { /* In-memory fallback. */ }
-  return Date.now() < deadline
-}
-function caughtUp() {
-  memoryDeadline = Date.now() + 60 * 60 * 1000
-  try { localStorage.setItem(cooldownKey, String(memoryDeadline)) } catch { /* Keep the deadline for this visit. */ }
-}
 export async function available(requestId: string) {
-  if (coolingDown()) return false
   const result = await request<{ available: boolean }>('/available', { requestId })
-  if (!result.available) caughtUp()
   return result.available
 }
 function rememberName(name: string) {
@@ -107,12 +96,11 @@ export function leaderboardHistory(query: HistoryQuery, cursor?: HistoryCursor) 
   return request<HistoryPage>('/history?' + params)
 }
 export async function startRanked(requestId: string, name: string) {
-  if (coolingDown()) return null
   let result
   try {
     result = await request<{ id: string; board: number; seed: number; version: number; elapsedMs: number; name: string }>('/start', { requestId, name })
   } catch (error) {
-    if (error instanceof LeaderboardError && error.code === 'caught_up') { caughtUp(); return null }
+    if (error instanceof LeaderboardError && error.code === 'caught_up') return null
     throw error
   }
   rememberName(result.name)

@@ -7,7 +7,7 @@ import type { BoardSide } from './GameChrome'
 import { generatePuzzle } from './puzzle'
 import { checkpointSession, eligibleOpening, endOpeningEligibility, freshSession, hintFor, initSession, inspect, nextSeed, randomKey, replaySeed, savedElsewhere, saveSession, startStandard } from './session'
 import type { GameSession, Mark } from './session'
-import { coolingDown, linkedLeaderboard, promote, savedName, submit } from './leaderboard'
+import { linkedLeaderboard, promote, savedName, submit } from './leaderboard'
 import type { RankedAttempt } from './leaderboard'
 import { formatTime, HistoryDialog, messageFor, ModePicker, openingSkipExplanation, PromotionDialog, ScoreDialog } from './RankedPlay'
 import type { HistoryBoard } from './RankedPlay'
@@ -91,6 +91,7 @@ export default function App() {
   const [verifiedAttempt, setVerifiedAttempt] = useState('')
   const [promotion, setPromotion] = useState('')
   const [promoting, setPromoting] = useState(false)
+  const [queueCaughtUp, setQueueCaughtUp] = useState(false)
   const [scoreNotice, setScoreNotice] = useState('')
   const currentGame = useRef(game)
   currentGame.current = game
@@ -111,7 +112,8 @@ export default function App() {
   const standardScoreNotice = !ranked && game.finished && game.promoted && !game.openingHandled && !canPostOpening
     ? `This board is on the leaderboard. Your time wasn’t posted because ${openingSkipExplanation(game)}.`
     : ''
-  const chooseMode = useCallback((start?: { seed: number; attempt: RankedAttempt }) => {
+  const chooseMode = useCallback((start?: { seed: number; attempt: RankedAttempt } | null) => {
+    setQueueCaughtUp(start === null)
     setGame(previous => {
       if (!previous.choosing) return previous
       const next = freshSession(start?.seed ?? previous.seed, previous.number)
@@ -269,8 +271,9 @@ export default function App() {
     }
     setHint(null)
     setActive(0)
+    setQueueCaughtUp(false)
     const next = freshSession(seed, game.number + (replace ? 1 : 0))
-    if (replace && !coolingDown() && navigator.onLine) next.choosing = randomKey()
+    if (replace && navigator.onLine) next.choosing = randomKey()
     if (replace && !next.choosing) startStandard(next, randomKey())
     if (!replace && !game.ranked && !isReplay) endOpeningEligibility(next, 'reset')
     if (!replace && game.ranked) next.ranked = game.ranked
@@ -370,7 +373,7 @@ export default function App() {
         <div className={'board-note' + (hint ? ' hint-note' : position.reason ? ' conflict-note' : '')} role="status">
           {hint ? <><Icon name="hint" /><span>{hint.text}</span></> : position.reason ? <><Icon name="help" /><span>{position.reason}</span></> :
             position.won ? <><Icon name="check" /><span>All seven queens are in place.</span></> :
-            !isReplay && !game.choosing && !game.ranked && !game.history.length && coolingDown() ? <span>Ranked queue caught up. Playing Standard.</span> :
+            queueCaughtUp && !game.history.length ? <span>Ranked queue caught up. Playing Standard.</span> :
             <><Icon name="tap" /><span>Tap or drag for <b>×</b>, tap twice for <span className="tap-crown"><Crown />.</span></span></>}
         </div>
         <div className="board-tools" role="group" aria-label="Board controls">
@@ -417,7 +420,7 @@ export default function App() {
         verify={isGameStandings && ranked ? verifyScore : undefined}
         notice={isGameStandings ? scoreNotice || standardScoreNotice : undefined}
         replaySeed={sharedBoard ? undefined : historyBoard?.seed}
-        closeLabel={!sharedBoard && historyBoard ? 'Back to history' : 'Done'} close={closeScores} />}
+        fromHistory={!sharedBoard && historyBoard !== null} close={closeScores} />}
     <dialog ref={dialog} aria-labelledby="dialog-title" onClose={close}>
       {modal === 'help' ? <>
         <span className="dialog-seal"><Crown gold /></span><h1 id="dialog-title">How to play</h1><RuleList />

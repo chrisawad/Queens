@@ -13,7 +13,6 @@ export function Crown({ gold = false, outline = false }: { gold?: boolean; outli
 const paths = {
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3a2.6 2.6 0 1 1 4.3 2c-1.4 1-1.8 1.2-1.8 2.9m0 2.5h.01" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
-  back: <path d="M19 12H5m7-7-7 7 7 7" />,
   time: <><circle cx="12" cy="13.5" r="7.5" /><path d="M12 9.5v4l2.5 1.4M9.5 2.5h5M12 3v3m6.5.7 1.3-1.3" /></>,
   undo: <><path d="m8.5 5-5 5 5 5" /><path d="M4 10h9a6 6 0 0 1 6 6v2" /></>,
   hint: <><path d="M8.8 15.5c-.3-1.8-3-2.5-3-6.5a6.2 6.2 0 1 1 12.4 0c0 4-2.7 4.7-3 6.5ZM9.5 18.3h5m-4.3 2.6h3.6" /></>,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import qrcode from 'qrcode-generator'
 import { Crown, Icon } from './Icons'
-import { available, boardStandings, coolingDown, LeaderboardError, leaderboardHistory, leaderboardLink, savedName, startRanked } from './leaderboard'
+import { available, boardStandings, LeaderboardError, leaderboardHistory, leaderboardLink, savedName, startRanked } from './leaderboard'
 import type { HistoryCursor, HistoryPage, HistoryQuery, Standings } from './leaderboard'
 import { LinkCopy, shareLink, ToolbarIcon } from './GameChrome'
 import { openingSkipReason, randomKey } from './session'
@@ -15,11 +15,11 @@ export function formatTime(ms: number) {
 }
 export const messageFor = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
 
-type RankedStart = NonNullable<Awaited<ReturnType<typeof startRanked>>>
+type RankedStart = Awaited<ReturnType<typeof startRanked>>
 export function ModePicker({ requestId, onChoose }: { requestId: string; onChoose: (start?: RankedStart) => void }) {
   const [name, setName] = useState(savedName)
   const [editing, setEditing] = useState(false)
-  const [checking, setChecking] = useState(() => Boolean(savedName()) || coolingDown() || !navigator.onLine)
+  const [checking, setChecking] = useState(() => Boolean(savedName()) || !navigator.onLine)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const live = useRef(false)
@@ -27,17 +27,15 @@ export function ModePicker({ requestId, onChoose }: { requestId: string; onChoos
     live.current = true
     let current = true
     async function check() {
-      if (coolingDown() || !navigator.onLine) { onChoose(); return }
+      if (!navigator.onLine) { onChoose(); return }
       if (!savedName()) return
       try {
-        if (!await available(requestId) && current) { onChoose(); return }
+        if (!await available(requestId) && current) { onChoose(null); return }
       } catch (cause) { if (current) setError(messageFor(cause)) }
       if (current) setChecking(false)
     }
     void check()
-    const sync = () => { if (coolingDown()) onChoose() }
-    window.addEventListener('storage', sync)
-    return () => { live.current = false; current = false; window.removeEventListener('storage', sync) }
+    return () => { live.current = false; current = false }
   }, [onChoose, requestId])
   async function begin() {
     if (busy) return
@@ -46,7 +44,7 @@ export function ModePicker({ requestId, onChoose }: { requestId: string; onChoos
     setError('')
     try {
       const start = await startRanked(requestId, name.trim())
-      if (live.current) onChoose(start ?? undefined)
+      if (live.current) onChoose(start)
     } catch (cause) { if (live.current) { setError(messageFor(cause)); setBusy(false) } }
   }
   return <section className="mode-picker" aria-labelledby="mode-heading">
@@ -134,7 +132,9 @@ export function HistoryDialog({ regionColors, selectBoard, close }: {
         <span className="history-board" aria-hidden="true">{generatePuzzle(entry.seed).regions.map((region, cell) =>
           <span key={cell} style={{ background: regionColors[region] }} />)}</span>
         <span><strong>{entry.elapsedMs === null ? 'No personal time' : `#${entry.rank} of ${entry.total} · ${scoreTime(entry.elapsedMs)}`}</strong>
-          <small>{entry.promoted ? 'Promoted' : 'Ranked'}{entry.activity > 0 && <> · <time dateTime={new Date(entry.activity).toISOString()}>{historyDate.format(entry.activity)}</time></>}
+          <small>{entry.promoted ? 'Promoted by you' : entry.publisherName ? `Promoted by ${entry.publisherName}` :
+            entry.hasPublisher ? 'Promoted by an unnamed player' : 'Ranked'}
+            {entry.activity > 0 && <> · <time dateTime={new Date(entry.activity).toISOString()}>{historyDate.format(entry.activity)}</time></>}
             {entry.elapsedMs === null && ` · ${entry.total} ${entry.total === 1 ? 'time' : 'times'} posted`}</small>
         </span>
         <span aria-hidden="true">›</span>
@@ -202,9 +202,9 @@ function ChallengeDialog({ url, dialog, close }: {
   }
 
   return <dialog className="challenge-dialog" ref={dialog} aria-labelledby={title} onClose={close}>
-    <header className="challenge-heading">
-      <form method="dialog"><button className="challenge-back" aria-label="Back to leaderboard"><Icon name="back" /></button></form>
+    <header className="dialog-close-heading">
       <h1 id={title}>Challenge a friend</h1>
+      <form method="dialog"><button className="dialog-icon-button" aria-label="Close challenge"><Icon name="cross" /></button></form>
     </header>
     <img className="challenge-qr" src={qrImage} alt="QR code for this board’s leaderboard" />
     <div className="challenge-actions">
@@ -215,8 +215,8 @@ function ChallengeDialog({ url, dialog, close }: {
   </dialog>
 }
 
-export function ScoreDialog({ board, personal, verify, close, notice, replaySeed, closeLabel = 'Done' }: {
-  board: number; personal: boolean; verify?: () => Promise<Standings>; close: () => void; notice?: string; replaySeed?: number; closeLabel?: string
+export function ScoreDialog({ board, personal, verify, close, notice, replaySeed, fromHistory = false }: {
+  board: number; personal: boolean; verify?: () => Promise<Standings>; close: () => void; notice?: string; replaySeed?: number; fromHistory?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [scores, setScores] = useState<Standings | null>(null)
@@ -266,7 +266,13 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
   }
   const mine = scores?.entries.find(row => row.mine)
   return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={close}>
-    <span className="dialog-seal"><Crown gold /></span><h1 id="scores-title">Board leaderboard</h1>
+    <header className={fromHistory ? 'dialog-close-heading' : undefined}>
+      {!fromHistory && <span className="dialog-seal"><Crown gold /></span>}
+      <h1 id="scores-title">Leaderboard</h1>
+      {fromHistory && <form method="dialog">
+        <button className="dialog-icon-button" aria-label="Close leaderboard" autoFocus><Icon name="cross" /></button>
+      </form>}
+    </header>
     {notice && <p className="score-notice">{notice}</p>}
     {error ? <><p role="alert">{error.message}</p>{!error.missing && <button onClick={() => setRetry(n => n + 1)}>Try again</button>}</> :
       !scores ? <p role="status">{verify ? 'Verifying your solve…' : 'Loading standings…'}</p> : <>
@@ -286,7 +292,7 @@ export function ScoreDialog({ board, personal, verify, close, notice, replaySeed
         <ToolbarIcon name="share" />Challenge</button>}
       {replaySeed !== undefined && <a className="replay-link" href={location.pathname + '?replay=' + replaySeed}
         target="_blank" rel="noopener" aria-label="Replay board (opens in a new tab)"><Icon name="reset" />Replay board</a>}
-      <button className="primary" autoFocus>{closeLabel}</button>
+      {!fromHistory && <button className="primary" autoFocus>Done</button>}
     </form>
   </dialog>
   {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} dialog={challenge} close={closeChallenge} />}</>

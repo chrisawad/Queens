@@ -118,10 +118,9 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
 .scores-dialog form { flex-wrap: wrap; }
 .scores-dialog .challenge-button { margin-inline-end: auto; color: var(--honey); }
 .challenge-dialog { text-align: center; }
-.challenge-heading { display: flex; align-items: center; gap: .65rem; text-align: start; }
-.challenge-heading h1 { margin: 0; }
-.challenge-heading form { margin: 0; }
-.challenge-heading .challenge-back { min-width: 43px; padding-inline: 0; }
+.dialog-close-heading { display: flex; align-items: center; justify-content: space-between; gap: .65rem; margin-block-end: .65rem; text-align: start; }
+.dialog-close-heading h1, .dialog-close-heading form { margin: 0; }
+.dialog-icon-button { min-width: 43px; padding-inline: 0; }
 .challenge-qr { display: block; width: min(100%, 10rem); height: auto; margin: .85rem auto; image-rendering: pixelated; }
 .challenge-actions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: .5rem; }
 .challenge-actions .game-link-copy { margin: 0; max-width: 100%; }
@@ -132,7 +131,7 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
 .challenge-status:not(:empty) { margin-top: .4rem; }
 @media (orientation: landscape) and (max-height: 420px) {
   .challenge-dialog[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .85rem; align-items: center; }
-  .challenge-heading { grid-column: 1 / -1; margin-block-end: .65rem; }
+  .challenge-dialog .dialog-close-heading { grid-column: 1 / -1; }
   .challenge-qr { grid-column: 1; grid-row: 2 / span 2; margin-block: 0; }
   .challenge-actions, .challenge-status { grid-column: 2; }
 }
@@ -142,7 +141,7 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
 .history-filters select { width: 100%; min-height: 3rem; padding: .35rem; font: inherit; color: var(--cream); background: #241d35; border: 1px solid #9684aa; border-radius: 7px; }
 .history-list { padding: 0; margin: 1rem 0; list-style: none; display: grid; gap: .55rem; }
 .history-list button { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; justify-items: start; gap: .65rem; text-align: left; }
-.history-list small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.history-list small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .history-board { width: 2.65rem; aspect-ratio: 1; display: grid; grid-template-columns: repeat(7, 1fr); border-radius: .25rem; overflow: hidden; }
 .score-pages { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-top: .8rem; }
 @media (orientation: landscape) and (max-height: 520px) {

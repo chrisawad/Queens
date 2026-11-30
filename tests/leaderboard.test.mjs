@@ -64,7 +64,7 @@ test('promotion order, publisher exclusion, stable identity and idempotent assig
 })
 
 test('the server checks the assigned layout, solution, duration and owner, and records only its own elapsed time', async t => {
-  const { sqlite, post, env } = fixture(t)
+  const { sqlite, post, get, env } = fixture(t)
   const { data: board } = await post('start', alice, { requestId: key(1), name: 'Alice' })
   const { regions, solution: queens } = generatePuzzle(board.seed)
   sqlite.prepare('UPDATE attempts SET started_ms=? WHERE id=?').run(Date.now() - 5011, board.id)
@@ -85,6 +85,9 @@ test('the server checks the assigned layout, solution, duration and owner, and r
   const standings = await (await worker.fetch(new Request('https://queens.test/boards/1'), env)).json()
   assert.equal(standings.entries[0].mine, 0)
   assert.deepEqual(Object.keys(standings.entries[0]).sort(), ['elapsedMs','mine','name','opening','rank','total'])
+  const starterHistory = (await (await get('history', alice)).json()).boards[0]
+  assert.equal(starterHistory.hasPublisher, 0)
+  assert.equal(starterHistory.publisherName, null)
 })
 
 test('only the publisher can record one validated opening time and ranked times can beat it', async t => {
@@ -120,10 +123,11 @@ test('only the publisher can record one validated opening time and ranked times 
   assert.equal(publicScores.entries[1].elapsedMs, 60250)
   assert.ok(publicScores.entries.every(e => e.mine === 0))
   assert.deepEqual(await (await get('history?sort=oldest&time=1000&board=' + scoreless, alice)).json(), {
-    boards: [{ board: first.id, seed, promoted: 1, elapsedMs: 60250, rank: 2, total: 2, activity: 2000 }], next: null,
+    boards: [{ board: first.id, seed, promoted: 1, publisherName: 'Ruby', hasPublisher: 1,
+      elapsedMs: 60250, rank: 2, total: 2, activity: 2000 }], next: null,
   })
-  assert.deepEqual((await (await get('history', bob)).json()).boards.map(({ board, promoted, rank }) => [board, promoted, rank]),
-    [[first.id, 0, 1]])
+  assert.deepEqual((await (await get('history', bob)).json()).boards.map(({ board, promoted, rank, publisherName, hasPublisher }) =>
+    [board, promoted, rank, publisherName, hasPublisher]), [[first.id, 0, 1, 'Ruby', 1]])
   assert.equal((await get('history')).status, 401)
   assert.deepEqual(await (await get('history', key(42))).json(), { boards: [], next: null })
 })
@@ -174,6 +178,7 @@ test('history sorts both ways by solve time across pages and keeps scoreless boa
       ...times.toSorted((a, b) => sort === 'shortest' ? a - b : b - a), null, null,
     ])
     assert.equal(entries.at(-2).board, unscored)
+    assert.ok(entries.every(entry => entry.hasPublisher === 1 && entry.publisherName === null))
     assert.equal(page.next, null)
   }
 })

@@ -106,15 +106,17 @@ async function gameHistory(db: D1Database, player: number, filter: string, sort:
     SELECT * FROM ordered WHERE (hasTime,sortValue,activity,sortBoard)<(?3,?4,?5,?6)
     ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC LIMIT 11
   )
-  SELECT board,seed,promoted,elapsedMs,activity,
+  SELECT played.board,played.seed,promoted,elapsedMs,activity,
+    publisher.name AS publisherName, b.publisher IS NOT NULL AS hasPublisher,
     (SELECT count(*) FROM attempts WHERE board=played.board AND elapsed_ms IS NOT NULL)
       + (SELECT count(*) FROM opening_scores WHERE board=played.board) AS total,
     CASE WHEN elapsedMs IS NOT NULL THEN 1
       + (SELECT count(*) FROM attempts WHERE board=played.board AND elapsed_ms<played.elapsedMs)
       + (SELECT count(*) FROM opening_scores WHERE board=played.board AND elapsed_ms<played.elapsedMs)
     END AS rank
-  FROM played ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC`).bind(player, filter, ...bound).all<HistoryCursor & {
-    seed: number; promoted: number; rank: number | null; total: number
+  FROM played JOIN boards b ON b.id=played.board LEFT JOIN players publisher ON publisher.id=b.publisher
+  ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC`).bind(player, filter, ...bound).all<HistoryCursor & {
+    seed: number; promoted: number; publisherName: string | null; hasPublisher: number; rank: number | null; total: number
   }>()
   const boards = results.slice(0, 10)
   const last = boards[boards.length - 1]

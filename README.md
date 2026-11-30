@@ -30,13 +30,13 @@ You can also use **Settings → Promote board** while playing. An eligible finis
 
 Select **Challenge** in the board leaderboard to share that board’s standings using a QR code, your device’s share menu, or **Copy link**. Anyone with the link can view the board’s scores. Leaderboard games start from the queue in promotion order.
 
-Select the gold queen in the top bar to open **Leaderboard history** and revisit boards you promoted or leaderboard games you finished using this browser. History starts with the newest activity and can be filtered by board type or whether you have a time. Open a board for its current standings or select **Replay board** to practice in a separate tab without posting a score.
+Select the gold queen in the top bar to open **Leaderboard history** and revisit boards you promoted or leaderboard games you finished using this browser. History shows who promoted each community board, using their public name when available. History starts with the newest activity and can be filtered by board type or whether you have a time. Open a board for its current standings or select **Replay board** to practice in a separate tab without posting a score.
 
 Choose **Leaderboard game** to play the oldest eligible board. A new database includes one starter board. Subsequent boards enter the queue in promotion order. The Worker skips your own promotions and boards you have already started. Reloading resumes your current attempt. Choosing New board during a ranked game gives up that attempt.
 
 Your first ranked game asks for a public nickname. A gold crown marks the ranked timer, which keeps running when you switch tabs, open a dialog or reset your marks. Hints are disabled. The final move submits the board version, seed, colored regions, seven queen positions and elapsed time. The Worker reconstructs the puzzle and measures the ranked time from its start timestamp to receipt of the valid solution. A delayed connection can increase that time. The standings show 25 entries per page and include your position on every page. Equal millisecond times share a rank.
 
-After the Worker confirms you have caught up, new boards start as Standard for one hour without checking the queue. This deadline is shared across tabs and survives reloads. The first new board after it expires checks again. Standard games also work offline.
+If you’ve caught up with the ranked queue, the game starts a Standard board. Each new board can check for eligible ranked games again. Standard games also work offline.
 
 The browser stores a random 256-bit credential in IndexedDB. The Worker looks up its SHA-256 digest and associates attempts with an internal player ID. Public results contain nicknames, times and ranks. Each browser profile has a separate identity. Clearing site data starts a new identity.
 

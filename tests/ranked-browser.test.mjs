@@ -23,7 +23,7 @@ async function publishEarly(page) {
 }
 
 // Run with a disposable Compose project, since this test plays and promotes real boards.
-test('ranked games, promotion order and the one-hour queue cooldown across two browser profiles', async t => {
+test('ranked games check each new board and show who promoted it in history', async t => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--disable-dev-shm-usage'] })
   t.after(() => browser.close())
   const base = process.env.QUEENS_URL || 'http://localhost:8085/'
@@ -55,7 +55,7 @@ test('ranked games, promotion order and the one-hour queue cooldown across two b
   }
   async function solve(page, game) {
     await placeQueens(page, game)
-    const dialog = page.getByRole('dialog', { name: /leaderboard/ })
+    const dialog = page.getByRole('dialog', { name: 'Leaderboard', exact: true })
     await dialog.locator('.your-entry').waitFor()
     return dialog
   }
@@ -91,20 +91,21 @@ test('ranked games, promotion order and the one-hour queue cooldown across two b
   assert.match(await alice.locator('.your-entry').innerText(), /Ruby/)
   assert.ok(await pages.getByRole('button', { name: 'Next' }).isDisabled())
   await alice.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  // Browsers that installed the previous version can still have a future deadline.
+  await alice.evaluate(() => localStorage.setItem('queens.leaderboard.nextCheck', String(Date.now() + 3600000)))
+  const queueCalls = () => calls.filter(call => call.page === alice && call.path === 'available').length
+  const beforeCaughtUp = queueCalls()
   await newBoard(alice)
   await alice.getByText(/Ranked queue caught up/).waitFor()
-  const deadline = await alice.evaluate(() => Number(localStorage.getItem('queens.leaderboard.nextCheck')))
-  assert.ok(Math.abs(deadline - Date.now() - 3600000) < 10000, 'cooldown is one hour')
-  const queueCalls = () => calls.filter(call => call.page === alice && ['available','start'].includes(call.path)).length
-  const initialCalls = queueCalls()
+  assert.equal(queueCalls(), beforeCaughtUp + 1)
   const otherTab = await alice.context().newPage()
   const tabQueueCalls = []
-  otherTab.on('request', req => { if (/\/(available|start)$/.test(req.url())) tabQueueCalls.push(req.url()) })
+  otherTab.on('request', req => { if (/\/(available|start)$/.test(req.url())) tabQueueCalls.push(new URL(req.url()).pathname.split('/').pop()) })
   await otherTab.goto(base)
   await otherTab.getByRole('button', { name: 'Not now' }).click()
   await newBoard(otherTab)
   await otherTab.getByText(/Ranked queue caught up/).waitFor()
-  assert.deepEqual(tabQueueCalls, [])
+  assert.deepEqual(tabQueueCalls, ['available'])
   await otherTab.close()
   await alice.bringToFront()
   // Headless tabs can stay visible simultaneously. Resume the board the other tab saved.
@@ -118,14 +119,13 @@ test('ranked games, promotion order and the one-hour queue cooldown across two b
   const firstPromoted = (await session(alice)).promoted
   await alice.getByRole('button', { name: 'Done' }).click()
   await newBoard(alice)
+  await alice.getByText(/Ranked queue caught up/).waitFor()
   const secondPromoted = await publishEarly(alice)
   assert.ok(secondPromoted > firstPromoted)
   await alice.reload()
   await alice.getByRole('button', { name: 'Not now' }).click()
-  await alice.clock.setFixedTime(new Date(deadline - 30000))
   await newBoard(alice)
   await alice.getByText(/Ranked queue caught up/).waitFor()
-  assert.equal(queueCalls(), initialCalls)
 
   await newBoard(bob)
   const next = await start(bob)
@@ -134,11 +134,16 @@ test('ranked games, promotion order and the one-hour queue cooldown across two b
   assert.match(await rankedScores.innerText(), /Opening time/)
   assert.match(await rankedScores.locator('.your-rank').innerText(), /of 2/)
   await rankedScores.getByRole('button', { name: 'Done' }).click()
+  await bob.getByRole('navigation', { name: 'Game controls' }).getByRole('button', { name: 'Leaderboard history' }).click()
+  const bobHistory = bob.getByRole('dialog', { name: 'Leaderboard history' })
+  await bobHistory.getByText(/Promoted by Ruby/).waitFor()
+  await bobHistory.getByRole('button', { name: 'Done' }).click()
   await alice.getByRole('navigation', { name: 'Game controls' }).getByRole('button', { name: 'Leaderboard history' }).click()
   const history = alice.getByRole('dialog', { name: 'Leaderboard history' })
   assert.equal(await history.getByLabel('Sort by').inputValue(), 'newest')
   await history.getByLabel('Show', { exact: true }).selectOption('unscored')
   await history.getByRole('button', { name: /No personal time/ }).waitFor()
+  await history.getByText(/Promoted by you/).waitFor()
   assert.equal(await history.getByRole('button', { name: /#\d of/ }).count(), 0)
   await history.getByLabel('Show', { exact: true }).selectOption('promoted')
   for (const sort of ['shortest', 'longest']) {
@@ -149,7 +154,9 @@ test('ranked games, promotion order and the one-hour queue cooldown across two b
   const promotedWithTime = history.getByRole('button', { name: /#\d of 2/ })
   assert.match(await history.locator('li').first().innerText(), /#\d of 2/)
   await promotedWithTime.click()
-  const updated = alice.getByRole('dialog', { name: 'Board leaderboard' })
+  const updated = alice.getByRole('dialog', { name: 'Leaderboard', exact: true })
+  const closeLeaderboard = updated.getByRole('button', { name: 'Close leaderboard', exact: true })
+  await updated.getByRole('heading', { name: 'Leaderboard', exact: true }).waitFor()
   assert.match(await updated.locator('.your-rank').innerText(), /of 2/)
   assert.match(await updated.innerText(), /Violet/)
   const scoresBeforeReplay = await updated.locator('table').innerText()
@@ -168,23 +175,23 @@ test('ranked games, promotion order and the one-hour queue cooldown across two b
   const activeAfterReplay = await session(alice)
   assert.equal(activeAfterReplay.seed, activeGame.seed)
   assert.deepEqual(activeAfterReplay.marks, activeGame.marks)
-  await updated.getByRole('button', { name: 'Back to history' }).click()
+  await closeLeaderboard.click()
   await promotedWithTime.click()
   assert.equal(await updated.locator('table').innerText(), scoresBeforeReplay)
-  await updated.getByRole('button', { name: 'Back to history' }).click()
+  await closeLeaderboard.click()
   await history.getByRole('button', { name: 'Done' }).click()
   await newBoard(bob)
   assert.equal((await start(bob)).ranked.board, secondPromoted)
-  // A different browser contributes another board before Alice's cooldown expires.
+  // The next new game can play another browser's promotion immediately.
   await newBoard(bob)
   await bob.getByRole('dialog').getByRole('button', { name: 'New board' }).click()
   await bob.getByText(/Ranked queue caught up/).waitFor()
   const fromBob = await publishEarly(bob)
-  await alice.clock.setFixedTime(new Date(deadline + 1000))
+  const beforePromotionCheck = queueCalls()
   await newBoard(alice)
-  const afterCooldown = await start(alice)
-  assert.equal(afterCooldown.ranked.board, fromBob, 'own promotions are skipped')
-  assert.ok(queueCalls() > initialCalls)
+  const newcomer = await start(alice)
+  assert.equal(newcomer.ranked.board, fromBob, 'own promotions are skipped')
+  assert.equal(queueCalls(), beforePromotionCheck + 1)
   assert.deepEqual(errors, [])
 })
 
@@ -213,9 +220,9 @@ test('mobile Standard wins support naming, retry, early promotion, hints, resets
   await publish.click()
   await prompt.getByRole('alert').waitFor()
   await publish.click()
-  const scores = page.getByRole('dialog', { name: /leaderboard/ })
+  const scores = page.getByRole('dialog', { name: 'Leaderboard', exact: true })
   await scores.getByText('Opening time', { exact: true }).waitFor()
-  await scores.getByRole('heading', { name: 'Board leaderboard', exact: true }).waitFor()
+  await scores.getByRole('heading', { name: 'Leaderboard', exact: true }).waitFor()
   await scores.getByText('Board added to the leaderboard.', { exact: true }).waitFor()
   assert.match(await scores.innerText(), /Sage \(you\)/)
   const captured = Math.round((await session(page)).elapsedMs)
@@ -250,7 +257,7 @@ test('mobile Standard wins support naming, retry, early promotion, hints, resets
   await challenge.getByRole('button', { name: 'Copy link' }).click()
   await challenge.getByText('Link copied.').waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link)
-  await challenge.getByRole('button', { name: 'Back to leaderboard', exact: true }).click()
+  await challenge.getByRole('button', { name: 'Close challenge', exact: true }).click()
   await challenge.waitFor({ state: 'hidden' })
   await page.waitForFunction(state => JSON.stringify(window.history.state) === state, standingsState)
   assert.ok(await challengeButton.evaluate(button => document.activeElement === button))
@@ -275,7 +282,7 @@ test('mobile Standard wins support naming, retry, early promotion, hints, resets
     if (request.url().includes('/api/leaderboard/')) requests.push([request.method(), request.headers().authorization])
   })
   await guest.goto(link)
-  const shared = guest.getByRole('dialog', { name: 'Board leaderboard' })
+  const shared = guest.getByRole('dialog', { name: 'Leaderboard', exact: true })
   await shared.getByRole('row').filter({ hasText: 'Sage' }).waitFor()
   assert.deepEqual(requests, [['GET', undefined]])
   await shared.getByRole('button', { name: 'Done' }).click()
