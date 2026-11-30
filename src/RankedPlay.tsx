@@ -114,7 +114,12 @@ export function HistoryDialog({ regionColors, selectBoard, close }: {
     void load(options)
   }
   return <dialog className="history-dialog" ref={dialog} aria-labelledby="history-title" onClose={close}>
-    <span className="dialog-seal"><Crown gold /></span><h1 id="history-title">Leaderboard history</h1>
+    <header className="dialog-close-heading">
+      <h1 id="history-title">Leaderboard history</h1>
+      <form method="dialog">
+        <button className="dialog-icon-button" aria-label="Close history" autoFocus><Icon name="cross" /></button>
+      </form>
+    </header>
     <search className="history-filters" aria-label="Filter leaderboard history">
       <div><label htmlFor="history-filter">Show</label>
         <select id="history-filter" value={query.filter} onChange={event => changeQuery({ ...query, filter: event.target.value as HistoryQuery['filter'] })}>
@@ -144,7 +149,6 @@ export function HistoryDialog({ regionColors, selectBoard, close }: {
     {error ? <><p role="alert">{error}</p><button type="button" onClick={() => void load(query, next ?? undefined)}>Try again</button></> :
       !loading && !boards.length && <p>{query.filter === 'all' ? 'Play a leaderboard game or promote a board to see it here.' : 'No boards match this filter.'}</p>}
     {next && !error && <button type="button" disabled={loading} onClick={() => void load(query, next)}>Load more boards</button>}
-    <form method="dialog"><button className="primary" autoFocus>Done</button></form>
   </dialog>
 }
 
