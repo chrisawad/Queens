@@ -447,8 +447,11 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
       await page.locator('[data-index="0"]').click()
       await page.getByRole('button', { name: 'Reset', exact: true }).click()
       await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click()
+      // Wait for the confirmed reset to take effect before reloading the save.
+      await page.locator('[data-index="0"][data-mark="empty"]').waitFor()
     }
     const game = await session(page)
+    if (caseName === 'reset') assert.equal(game.openingSkipped, 'reset')
     if (caseName === 'legacy') {
       await page.evaluate(solution => {
         const key = 'queens.session.v1'
