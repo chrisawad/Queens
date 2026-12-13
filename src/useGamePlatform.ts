@@ -161,7 +161,7 @@ export function useGameUpdate(beforeUpdate: () => void) {
   const consent = useRef(false)
   const timeout = useRef(0)
   const checkpoint = useRef(beforeUpdate)
-  checkpoint.current = beforeUpdate
+  useEffect(() => { checkpoint.current = beforeUpdate }, [beforeUpdate])
   function reload() {
     if (!consent.current) return
     consent.current = false

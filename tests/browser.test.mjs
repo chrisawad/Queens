@@ -278,6 +278,47 @@ test('hints preserve marks, reset preserves the board, and replacing a game requ
   assert.equal(await page.locator(`${cells}[data-mark="empty"]`).count(), 49)
 })
 
+test('the timer advances on the second even when a move happens between ticks', async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  const start = new Date('2026-01-01T12:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 60000))
+  await page.goto(base + '?replay=10')
+  await page.getByRole('timer').waitFor()
+  await page.clock.runFor(750)
+  await cell(page, 0).press('Space')
+  await waitMark(page, 0, 'x')
+  assert.equal(await elapsedSeconds(page), 0)
+  await page.clock.runFor(300)
+  assert.equal(await elapsedSeconds(page), 1)
+})
+
+test('history cancels superseded filters and closes without waiting for a response', async t => {
+  const { page } = await openGame(t)
+  await page.evaluate(() => {
+    const fetch = window.fetch
+    window.historySignals = []
+    window.fetch = (url, options) => {
+      if (!String(url).includes('/history?')) return fetch(url, options)
+      const { signal } = options
+      window.historySignals.push(signal)
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    }
+  })
+  await button(page, 'Leaderboard history').click()
+  const history = page.getByRole('dialog', { name: 'Leaderboard history' })
+  await page.waitForFunction(() => window.historySignals.length === 1)
+  await history.getByLabel('Sort by').selectOption('shortest')
+  await page.waitForFunction(() => window.historySignals.length === 2)
+  assert.deepEqual(await page.evaluate(() => window.historySignals.map(signal => signal.aborted)), [true, false])
+  assert.equal(await history.getByRole('alert').count(), 0)
+  await button(history, 'Close history').click()
+  await page.waitForFunction(() => window.historySignals.every(signal => signal.aborted))
+})
+
 test('timer, saved game, and an independently solved win survive reload', async t => {
   const { page } = await openGame(t)
   const initial = await regions(page)

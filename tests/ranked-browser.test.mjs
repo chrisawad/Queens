@@ -124,15 +124,21 @@ test('ranked games check each new board and show who promoted it in history', as
   await alice.getByRole('button', { name: 'Undo', exact: true }).click()
   const firstScores = await solve(alice, gameA)
   assert.match(await firstScores.innerText(), /Ruby \(you\)/)
+  const standingsTable = firstScores.getByRole('table', { name: 'Standings for board ' + gameA.ranked.board })
+  await standingsTable.getByRole('rowheader', { name: /Ruby \(you\)/ }).waitFor()
+  assert.equal(await standingsTable.getByRole('columnheader').count(), 3)
   await firstScores.getByRole('button', { name: 'History', exact: true }).click()
   const firstHistory = alice.getByRole('dialog', { name: 'Leaderboard history', exact: true })
   await firstHistory.getByRole('button', { name: /#1 of 1/ }).waitFor()
+  assert.ok(await firstHistory.getByRole('heading').locator('.crown-icon').isVisible())
+  assert.ok(await firstHistory.getByRole('list').locator('time[datetime]').isVisible())
   assert.equal(await firstHistory.getByRole('button', { name: 'Done', exact: true }).count(), 0)
   await firstHistory.getByRole('button', { name: 'Close history', exact: true }).click()
   await firstHistory.waitFor({ state: 'hidden' })
   const secondScores = await solve(bob, gameB)
   assert.match(await secondScores.innerText(), /Ruby/)
   assert.match(await secondScores.innerText(), /Violet \(you\)/)
+  assert.ok(await secondScores.evaluate(dialog => dialog.scrollWidth === dialog.clientWidth))
   await secondScores.getByRole('button', { name: 'Next board', exact: true }).click()
   await bob.getByText(/Ranked queue caught up/).waitFor()
   // Populate a second page in this disposable database using valid starter-board solves.
@@ -329,6 +335,12 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   await scores.getByText('Opening time', { exact: true }).waitFor()
   await scores.getByRole('heading', { name: 'Leaderboard', exact: true }).waitFor()
   await scores.getByText('Opening time posted.', { exact: true }).waitFor()
+  // A narrow rank column must still allow the header and rank to fit on one line.
+  assert.ok(await scores.locator('tr > :first-child').evaluateAll(cells => cells.length > 1 && cells.every(cell => {
+    const text = document.createRange()
+    text.selectNodeContents(cell)
+    return new Set(Array.from(text.getClientRects(), rect => rect.top)).size === 1
+  })))
   assert.match(await scores.innerText(), /Sage \(you\)/)
   const captured = Math.round((await session(page)).elapsedMs)
   assert.equal(await scores.locator('.your-entry td').last().innerText(),

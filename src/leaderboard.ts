@@ -55,24 +55,31 @@ export function savedName() {
 export class LeaderboardError extends Error {
   constructor(message: string, readonly code?: string) { super(message) }
 }
-async function request<T>(path: string, body?: object, authenticated = true): Promise<T> {
+type RequestOptions = { body?: object; authenticated?: boolean; signal?: AbortSignal }
+async function request<T>(path: string, { body, authenticated = true, signal }: RequestOptions): Promise<T> {
   const headers = new Headers()
   if (authenticated) headers.set('Authorization', 'Bearer ' + await browserToken())
   if (body) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
+    signal?.throwIfAborted()
+    const deadline = AbortSignal.timeout(15000)
     response = await fetch(base + path, {
       method: body ? 'POST' : 'GET', headers, cache: 'no-store', credentials: 'omit',
-      body: body && JSON.stringify({ version, ...body }), signal: AbortSignal.timeout(15000),
+      body: body && JSON.stringify({ version, ...body }),
+      signal: signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, deadline]) : deadline,
     })
-  } catch { throw new Error('Couldn’t reach the leaderboard. Check your connection and try again.') }
+  } catch (cause) {
+    if (signal?.aborted) throw cause
+    throw new Error('Couldn’t reach the leaderboard. Check your connection and try again.', { cause })
+  }
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('The leaderboard is temporarily unavailable.')
   const data = await response.json()
   if (!response.ok) throw new LeaderboardError(data.error || 'Leaderboard request failed.', data.code)
   return data
 }
 export async function available(requestId: string) {
-  const result = await request<{ available: boolean }>('/available', { requestId })
+  const result = await request<{ available: boolean }>('/available', { body: { requestId } })
   return result.available
 }
 function rememberName(name: string) {
@@ -80,25 +87,25 @@ function rememberName(name: string) {
 }
 type OpeningSolve = { elapsedMs: number; regions: number[]; queens: number[]; firstRun: true; hintsUsed: false }
 export async function promote(seed: number, opening?: OpeningSolve, name?: string) {
-  const result = await request<{ id: number; openingPosted?: boolean; name?: string }>('/publish', { seed, opening, name })
+  const result = await request<{ id: number; openingPosted?: boolean; name?: string }>('/publish', { body: { seed, opening, name } })
   if (result.name) rememberName(result.name)
   return result
 }
-export const boardStandings = (board: number, offset: number, personal: boolean) =>
-  request<Standings>('/boards/' + board + '?offset=' + offset, undefined, personal)
-export function leaderboardHistory(query: HistoryQuery, cursor?: HistoryCursor) {
+export const boardStandings = (board: number, offset: number, personal: boolean, signal: AbortSignal) =>
+  request<Standings>('/boards/' + board + '?offset=' + offset, { authenticated: personal, signal })
+export function leaderboardHistory(query: HistoryQuery, signal: AbortSignal, cursor?: HistoryCursor) {
   const params = new URLSearchParams(query)
   if (cursor) {
     params.set('time', String(cursor.activity))
     params.set('board', String(cursor.board))
     if (cursor.elapsedMs !== null) params.set('elapsed', String(cursor.elapsedMs))
   }
-  return request<HistoryPage>('/history?' + params)
+  return request<HistoryPage>('/history?' + params, { signal })
 }
 export async function startRanked(requestId: string, name: string) {
   let result
   try {
-    result = await request<{ id: string; board: number; seed: number; version: number; elapsedMs: number; name: string }>('/start', { requestId, name })
+    result = await request<{ id: string; board: number; seed: number; version: number; elapsedMs: number; name: string }>('/start', { body: { requestId, name } })
   } catch (error) {
     if (error instanceof LeaderboardError && error.code === 'caught_up') return null
     throw error
@@ -107,4 +114,6 @@ export async function startRanked(requestId: string, name: string) {
   return { seed: result.seed, attempt: { id: result.id, board: result.board, version: result.version, localStart: Date.now() - result.elapsedMs } }
 }
 export const submit = (attempt: RankedAttempt, seed: number, regions: number[], queens: number[], elapsedMs: number) =>
-  request<Standings>('/finish', { id: attempt.id, board: attempt.board, version: attempt.version, seed, regions, queens, elapsedMs: Math.round(elapsedMs) })
+  request<Standings>('/finish', { body: {
+    id: attempt.id, board: attempt.board, version: attempt.version, seed, regions, queens, elapsedMs: Math.round(elapsedMs),
+  } })

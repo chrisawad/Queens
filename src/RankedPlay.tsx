@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { Crown, Icon } from './Icons'
 import { available, boardStandings, LeaderboardError, leaderboardHistory, leaderboardLink, savedName, startRanked } from './leaderboard'
@@ -95,6 +94,12 @@ export type HistoryBoard = Pick<HistoryPage['boards'][number], 'board' | 'seed'>
 const defaultHistoryQuery: HistoryQuery = { filter: 'all', sort: 'newest' }
 const historyDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+// Loading another history page shouldn't regenerate the puzzles already on screen.
+const BoardPreview = memo(function BoardPreview({ seed, colors }: { seed: number; colors: readonly string[] }) {
+  return <span className="history-board" aria-hidden="true">{generatePuzzle(seed).regions.map((region, cell) =>
+    <span key={cell} style={{ background: colors[region] }} />)}</span>
+})
+
 export function HistoryDialog({ regionColors, selectBoard, close }: {
   regionColors: readonly string[]; selectBoard: (board: HistoryBoard) => void; close: () => void
 }) {
@@ -104,26 +109,29 @@ export function HistoryDialog({ regionColors, selectBoard, close }: {
   const [next, setNext] = useState<HistoryCursor | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const requestId = useRef(0)
+  const pending = useRef<AbortController | null>(null)
   const load = useCallback(async (options: HistoryQuery, cursor?: HistoryCursor) => {
-    const id = ++requestId.current
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const { signal } = controller
     setLoading(true)
     setError('')
     try {
-      const page = await leaderboardHistory(options, cursor)
-      if (id !== requestId.current) return
+      const page = await leaderboardHistory(options, signal, cursor)
+      if (signal.aborted) return
       setBoards(previous => cursor ? [...previous, ...page.boards] : page.boards)
       setNext(page.next)
     } catch (cause) {
-      if (id === requestId.current) setError(messageFor(cause))
+      if (!signal.aborted) setError(messageFor(cause))
     } finally {
-      if (id === requestId.current) setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
   }, [])
   useEffect(() => {
     dialog.current?.showModal()
     void load(defaultHistoryQuery)
-    return () => { requestId.current++ }
+    return () => pending.current?.abort()
   }, [load])
   function changeQuery(options: HistoryQuery) {
     setQuery(options)
@@ -133,7 +141,7 @@ export function HistoryDialog({ regionColors, selectBoard, close }: {
   }
   return <dialog className="history-dialog" ref={dialog} aria-labelledby="history-title" onClose={close}>
     <header className="dialog-close-heading">
-      <h1 id="history-title">Leaderboard history</h1>
+      <h1 className="leaderboard-title" id="history-title"><Crown gold />Leaderboard history</h1>
       <form method="dialog">
         <button className="dialog-icon-button" aria-label="Close history" autoFocus><Icon name="cross" /></button>
       </form>
@@ -150,17 +158,20 @@ export function HistoryDialog({ regionColors, selectBoard, close }: {
           <option value="shortest">Shortest time</option><option value="longest">Longest time</option>
         </select></div>
     </search>
-    {boards.length > 0 && <ul className="history-list">
-      {boards.map(entry => <li key={entry.board}><button type="button" onClick={() => selectBoard(entry)}>
-        <span className="history-board" aria-hidden="true">{generatePuzzle(entry.seed).regions.map((region, cell) =>
-          <span key={cell} style={{ background: regionColors[region] }} />)}</span>
-        <span><strong>{entry.elapsedMs === null ? 'No personal time' : `#${entry.rank} of ${entry.total} · ${scoreTime(entry.elapsedMs)}`}</strong>
-          <small>{entry.promoted ? 'Promoted by you' : entry.publisherName ? `Promoted by ${entry.publisherName}` :
+    {boards.length > 0 && <ul className="history-list" role="list">
+      {boards.map(entry => <li key={entry.board}><button type="button" aria-haspopup="dialog" onClick={() => selectBoard(entry)}>
+        <BoardPreview seed={entry.seed} colors={regionColors} />
+        <span className="history-details">
+          <strong>{entry.elapsedMs === null ? 'No personal time' : <>
+            <span><span className="rank">#{entry.rank}</span> of {entry.total}</span>
+            <span className="personal-time">{scoreTime(entry.elapsedMs)}</span>
+          </>}</strong>
+          <small>{entry.promoted ? 'Promoted by you' : entry.publisherName ? <>Promoted by <bdi>{entry.publisherName}</bdi></> :
             entry.hasPublisher ? 'Promoted by an unnamed player' : 'Ranked'}
-            {entry.activity > 0 && <> · <time dateTime={new Date(entry.activity).toISOString()}>{historyDate.format(entry.activity)}</time></>}
             {entry.elapsedMs === null && ` · ${entry.total} ${entry.total === 1 ? 'time' : 'times'} posted`}</small>
+          {entry.activity > 0 && <time dateTime={new Date(entry.activity).toISOString()}>{historyDate.format(entry.activity)}</time>}
         </span>
-        <span aria-hidden="true">›</span>
+        <span className="history-arrow" aria-hidden="true">›</span>
       </button></li>)}
     </ul>}
     {loading && <p role="status">Loading history…</p>}
@@ -215,10 +226,9 @@ export function OpeningScoreDialog({ busy, error, post, dismiss, onNextBoard }: 
   </dialog>
 }
 
-function ChallengeDialog({ url, dialog, close }: {
-  url: string; dialog: RefObject<HTMLDialogElement | null>; close: () => void
-}) {
+function ChallengeDialog({ url, close }: { url: string; close: () => void }) {
   const title = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
   const [shareStatus, setShareStatus] = useState('')
   const [qrImage] = useState(() => {
     const code = qrcode(0, 'M')
@@ -226,14 +236,20 @@ function ChallengeDialog({ url, dialog, close }: {
     code.make()
     return code.createDataURL(5)
   })
-  useEffect(() => { dialog.current?.showModal() }, [dialog])
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    // Restore focus before React removes the dialog on browser Back.
+    return () => element.close()
+  }, [])
 
   async function share() {
     const shared = await shareLink({ title: 'Queens challenge', url })
     setShareStatus(shared ? '' : 'Use Copy link to send this challenge.')
   }
 
-  return <dialog className="challenge-dialog" ref={dialog} aria-labelledby={title} onClose={close}>
+  return <dialog className="challenge-dialog" ref={dialog} aria-labelledby={title}
+    onClose={event => { if (!event.currentTarget.open) close() }}>
     <header className="dialog-close-heading">
       <h1 id={title}>Challenge a friend</h1>
       <form method="dialog"><button className="dialog-icon-button" aria-label="Close challenge"><Icon name="cross" /></button></form>
@@ -258,33 +274,35 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
   const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(true)
   const [challengeOpen, setChallengeOpen] = useState(false)
-  const challenge = useRef<HTMLDialogElement>(null)
   const [challengeEntry] = useState(randomKey)
   const verified = useRef(false)
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     function syncChallenge({ state }: PopStateEvent) {
-      if (state?.queensChallenge === challengeEntry) setChallengeOpen(true)
-      else challenge.current?.close()
+      // Update both directions here. A queued native close event can arrive after Forward.
+      setChallengeOpen(state?.queensChallenge === challengeEntry)
     }
     window.addEventListener('popstate', syncChallenge)
     return () => window.removeEventListener('popstate', syncChallenge)
   }, [challengeEntry])
   useEffect(() => {
-    let live = true
+    const controller = new AbortController()
+    const { signal } = controller
     setError(null)
     setLoading(true)
-    const request = verify && !verified.current ? verify() : boardStandings(board, offset, personal)
+    // Leaving the dialog cancels reads, never a player's pending score submission.
+    const request = verify && !verified.current ? verify() : boardStandings(board, offset, personal, signal)
     request.then(data => {
+      if (signal.aborted) return
       if (verify) verified.current = true
-      if (live) setScores(data)
+      setScores(data)
     }).catch(cause => {
-      if (live) setError({ message: messageFor(cause), missing: cause instanceof LeaderboardError && cause.code === 'board_missing' })
+      if (!signal.aborted) setError({ message: messageFor(cause), missing: cause instanceof LeaderboardError && cause.code === 'board_missing' })
     })
-      .finally(() => { if (live) setLoading(false) })
+      .finally(() => { if (!signal.aborted) setLoading(false) })
     const reconnect = () => setRetry(n => n + 1)
-    window.addEventListener('online', reconnect)
-    return () => { live = false; window.removeEventListener('online', reconnect) }
+    window.addEventListener('online', reconnect, { signal })
+    return () => controller.abort()
   }, [board, personal, verify, retry, offset])
   function openChallenge() {
     if (window.history.state?.queensChallenge === challengeEntry) return
@@ -313,10 +331,14 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
     {notice && <p className="score-notice">{notice}</p>}
     {error ? <><p role="alert">{error.message}</p>{!error.missing && <button onClick={() => setRetry(n => n + 1)}>Try again</button>}</> :
       !scores ? <p role="status">{verify ? 'Verifying your solve…' : 'Loading standings…'}</p> : <>
-        {mine && <p className="your-rank">You placed <strong>#{mine.rank}</strong> of {scores.total} in <strong>{scoreTime(mine.elapsedMs)}</strong>.</p>}
-        {scores.entries.length ? <table><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Time</th></tr></thead>
+        {mine && <p className="your-rank">You placed <strong className="rank">#{mine.rank}</strong> of {scores.total} in <strong className="personal-time">{scoreTime(mine.elapsedMs)}</strong>.</p>}
+        {scores.entries.length ? <table>
+          <caption>Standings for board {board}</caption>
+          <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Time</th></tr></thead>
           <tbody>{scores.entries.map((entry, index) => <tr key={index} className={entry.mine ? 'your-entry' : ''}>
-            <td>#{entry.rank}</td><td>{entry.name}{entry.mine ? ' (you)' : ''}{Boolean(entry.opening) && <small>Opening time</small>}</td><td>{scoreTime(entry.elapsedMs)}</td>
+            <td className="rank" data-rank={entry.rank}>#{entry.rank}</td>
+            <th scope="row"><bdi>{entry.name}</bdi>{entry.mine ? ' (you)' : ''}{Boolean(entry.opening) && <small>Opening time</small>}</th>
+            <td className={entry.mine ? 'personal-time' : undefined}>{scoreTime(entry.elapsedMs)}</td>
           </tr>)}</tbody></table> : !notice && <p>No times posted yet.</p>}
         {scores.total > 25 && <nav className="score-pages" aria-label="Standings pages" aria-busy={loading}>
           <button disabled={loading || offset === 0} onClick={() => setOffset(n => n - 25)}>Previous page</button>
@@ -335,5 +357,5 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
         {onNextBoard ? 'Next' : 'Back'}</button>
     </form>
   </dialog>
-  {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} dialog={challenge} close={closeChallenge} />}</>
+  {challengeOpen && <ChallengeDialog url={leaderboardLink(board)} close={closeChallenge} />}</>
 }

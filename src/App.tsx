@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, RefObject } from 'react'
 import { Crown, Icon } from './Icons'
 import { useCrossOutDrag } from './useCrossOutDrag'
 import { GameChrome, WinCelebration, readBoardSide, saveBoardSide } from './GameChrome'
@@ -36,41 +36,47 @@ function readLeaderboardFirst() {
   try { return localStorage.getItem(leaderboardFirstKey) === 'true' } catch { return false }
 }
 
-// Runs eligible for a ranked time keep counting through dialogs and hidden tabs.
-function useClock(game: GameSession, paused: boolean) {
+// Keep ticks local to the timer. Moves and saves read the precise time between ticks.
+function GameClock({ game, paused, currentTime }: {
+  game: GameSession; paused: boolean; currentTime: RefObject<() => number>
+}) {
   const [display, setDisplay] = useState(game.elapsedMs)
-  const currentTime = useRef(() => game.elapsedMs)
   const lastPosition = useRef({ game, elapsedMs: game.elapsedMs })
+  const ranked = game.rankedForfeit ? undefined : game.ranked
   useEffect(() => {
     let bank = lastPosition.current.game === game ? lastPosition.current.elapsedMs : game.elapsedMs
     let started: number | null = null
-    const ranked = game.rankedForfeit ? undefined : game.ranked
+    let timer: number | undefined
+    // Ranked time keeps advancing even when the display is paused or hidden.
     const read = () => ranked
       ? (game.finished ? game.elapsedMs : Math.max(0, Date.now() - ranked.localStart))
       : bank + (started === null ? 0 : performance.now() - started)
     currentTime.current = read
-    const checkpoint = () => {
+    const checkpoint = () => checkpointSession({ ...game, elapsedMs: read() })
+    const tick = () => {
       const elapsedMs = read()
       setDisplay(elapsedMs)
       checkpointSession({ ...game, elapsedMs })
+      if (started !== null) timer = window.setTimeout(tick, Math.ceil(1000 - elapsedMs % 1000))
     }
     const visibility = () => {
+      window.clearTimeout(timer)
       bank = read()
       started = document.hidden || game.finished || game.choosing || (paused && !ranked) ? null : performance.now()
-      checkpoint()
+      tick()
     }
     visibility()
-    const interval = window.setInterval(() => { if (started !== null) checkpoint() }, 1000)
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', checkpoint)
     return () => {
       lastPosition.current = { game, elapsedMs: read() }
-      window.clearInterval(interval)
+      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', checkpoint)
     }
-  }, [game, paused])
-  return { display, currentTime }
+  }, [currentTime, game, paused, ranked])
+  return <div className="timer" role="timer" aria-label={ranked ? 'Leaderboard elapsed time' : 'Elapsed time'}>
+    {ranked ? <Crown gold /> : <Icon name="time" />}{formatTime(display)}</div>
 }
 
 function RuleList() {
@@ -102,7 +108,13 @@ export default function App() {
   const [queueCaughtUp, setQueueCaughtUp] = useState(false)
   const [scoreNotice, setScoreNotice] = useState('')
   const currentGame = useRef(game)
-  currentGame.current = game
+  const currentTime = useRef(() => game.elapsedMs)
+  // Keep asynchronous responses in sync without writing storage in a React updater.
+  const commitGame = useCallback((next: GameSession) => {
+    currentGame.current = next
+    saveSession(next)
+    setGame(next)
+  }, [])
   const { choosing, ranked, rankedForfeit, seed, elapsedMs } = game
   const timedAttempt = rankedForfeit ? undefined : ranked
   const canPostOpening = eligibleOpening(game)
@@ -111,7 +123,7 @@ export default function App() {
   const autoPromote = game.finished && !isReplay && !ranked && !game.promoted
   const promotionFailed = autoPromote && Boolean(promotion) && !canShowOpening
   const board = useRef<HTMLDivElement>(null)
-  const { display, currentTime } = useClock(game, Boolean(modal || sharedBoard) || chromeOpen || showScores || historyOpen)
+  const paused = Boolean(modal || sharedBoard) || chromeOpen || showScores || historyOpen
   const boardNumber = String(game.ranked?.board ?? game.number).padStart(3, '0')
   const verifyScore = useCallback(async () => {
     const scores = await submit(timedAttempt!, seed, puzzle.regions, position.queens, elapsedMs)
@@ -128,17 +140,14 @@ export default function App() {
     ? `Your time wasn’t posted because you ${rankedForfeit === 'hint' ? 'used a hint' : 'reset the board'}.`
     : ''
   const chooseMode = useCallback((start?: { seed: number; attempt: RankedAttempt } | null) => {
-    if (!choosing || currentGame.current.choosing !== choosing) return
+    const current = currentGame.current
+    if (!choosing || current.choosing !== choosing) return
     setQueueCaughtUp(start === null)
-    setGame(previous => {
-      if (previous.choosing !== choosing) return previous
-      const next = freshSession(start?.seed ?? previous.seed, previous.number)
-      if (start) next.ranked = start.attempt
-      else startStandard(next, choosing)
-      saveSession(next)
-      return next
-    })
-  }, [choosing])
+    const next = freshSession(start?.seed ?? current.seed, current.number)
+    if (start) next.ranked = start.attempt
+    else startStandard(next, choosing)
+    commitGame(next)
+  }, [choosing, commitGame])
   const promoteBoard = useCallback(async (session: GameSession, name?: string) => {
     if (isReplay || promotionPending.current || savedElsewhere()) return
     const sameBoard = (current: GameSession) =>
@@ -154,16 +163,12 @@ export default function App() {
       const result = await promote(session.seed, opening, opening ? name : undefined)
       const current = currentGame.current
       if (!sameBoard(current) || savedElsewhere()) return
-      setGame(previous => {
-        if (!sameBoard(previous)) return previous
-        const next = { ...previous, promoted: result.id, elapsedMs: previous.finished ? previous.elapsedMs : currentTime.current() }
-        if (opening) {
-          next.dismissedPromotion = true
-          next.openingHandled = true
-        }
-        saveSession(next)
-        return next
-      })
+      const next = { ...current, promoted: result.id, elapsedMs: current.finished ? current.elapsedMs : currentTime.current() }
+      if (opening) {
+        next.dismissedPromotion = true
+        next.openingHandled = true
+      }
+      commitGame(next)
       if (current.finished && (opening || !eligibleOpening(current))) {
         if (!opening) {
           setScoreNotice(`Board added to the leaderboard. Your time wasn’t posted because ${openingSkipExplanation(current)}.`)
@@ -180,15 +185,13 @@ export default function App() {
       promotionPending.current = false
       setPromoting(false)
     }
-  }, [currentTime, puzzle])
+  }, [commitGame, puzzle])
   useEffect(() => {
     if (!promoting && !promotion && (autoPromote || openingName)) void promoteBoard(game, openingName || undefined)
   }, [autoPromote, game, openingName, promoteBoard, promoting, promotion])
 
   function setOpeningDismissed(dismissed: boolean) {
-    const next = { ...game, dismissedPromotion: dismissed }
-    saveSession(next)
-    setGame(next)
+    commitGame({ ...game, dismissedPromotion: dismissed })
     setPromotion('')
   }
   function showHint() {
@@ -197,8 +200,7 @@ export default function App() {
     const next = { ...game, elapsedMs: currentTime.current() }
     if (ranked) next.rankedForfeit ??= 'hint'
     else if (!isReplay) endOpeningEligibility(next, 'hint')
-    saveSession(next)
-    setGame(next)
+    commitGame(next)
     setHint(clue)
   }
   function changeBoardSide(side: BoardSide) {
@@ -227,7 +229,8 @@ export default function App() {
       setShowScores(false)
       setPromotion('')
       setScoreNotice('')
-      setGame(initSession())
+      currentGame.current = initSession()
+      setGame(currentGame.current)
     }
     window.addEventListener('focus', resume)
     window.addEventListener('pageshow', resume)
@@ -274,8 +277,7 @@ export default function App() {
       endOpeningEligibility(next, 'replay')
       next.dismissedPromotion = false
     }
-    saveSession(next)
-    setGame(next)
+    commitGame(next)
     if (next.finished && !game.finished) {
       setPromotion('')
       if (next.promoted && !next.openingHandled && !eligibleOpening(next)) setShowScores(true)
@@ -330,8 +332,7 @@ export default function App() {
     setShowScores(false)
     setPromotion('')
     setScoreNotice('')
-    saveSession(next)
-    setGame(next)
+    commitGame(next)
   }
   function open(action: Exclude<Modal, null>) {
     const scored = !timedAttempt || verifiedAttempt === timedAttempt.id
@@ -339,7 +340,6 @@ export default function App() {
       startBoard(true)
       return
     }
-    setGame({ ...game, elapsedMs: currentTime.current() })
     setModal(action)
   }
   function close() {
@@ -393,8 +393,7 @@ export default function App() {
         <div className="board-heading">
           <div><div className="board-size"><Icon name="grid" />7 × 7 logic puzzle</div>
             <h2 id="board-title">{isReplay ? 'Practice replay' : <>Board <span>{boardNumber}</span></>}</h2></div>
-          <div className="timer" role="timer" aria-label={timedAttempt ? 'Leaderboard elapsed time' : 'Elapsed time'}>
-            {timedAttempt ? <Crown gold /> : <Icon name="time" />}{formatTime(display)}</div>
+          <GameClock game={game} paused={paused} currentTime={currentTime} />
         </div>
         <div className={'board-frame' + (position.won ? ' complete' : '')}>
           <div className="board-grid" inert={Boolean(game.choosing)} ref={board} {...handlers} role="group" aria-label={(isReplay ? 'Practice replay' : 'Board ' + boardNumber) + ', 7 rows and 7 columns'}>{puzzle.regions.map((region, cell) => {
@@ -448,7 +447,7 @@ export default function App() {
             <div className="court-heading"><h2 id="court-title">{position.won ? 'Court complete!' : 'Your court'}</h2>
               <span className="court-count"><b>{position.queens.length}</b> / 7</span></div>
             <p>{position.won ? 'Seven queens, perfectly placed.' : 'Queens placed'}</p>
-            <div className="crown-track" aria-label="Region progress">
+            <div className="crown-track" role="group" aria-label="Region progress">
               {colors.map(([name, color], i) => {
                 const occupied = position.queens.filter(cell => puzzle.regions[cell] === i)
                 return <span key={name} className={'crown-slot' + (occupied.length ? ' occupied' : '')}
