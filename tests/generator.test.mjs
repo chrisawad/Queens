@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { countSolutions, generatePuzzle } from '../src/puzzle.ts'
 
@@ -76,6 +77,18 @@ test('32-bit seeds are reproducible and each caller owns its board arrays', () =
     first.solution.fill(-1)
     assert.deepEqual(generatePuzzle(seed), second)
   }
+})
+
+test('version 1 keeps published board layouts and solutions stable', () => {
+  // Recorded before optimizing region growth. Older saves and shared boards only store a seed.
+  const digest = createHash('sha256')
+  const seeds = [...Array.from({ length: 512 }, (_, i) => i), 83471, 0x80000000, 0xffffffff]
+  for (const seed of seeds) {
+    const { regions, solution } = generatePuzzle(seed)
+    digest.update(Uint8Array.from(regions))
+    digest.update(Uint8Array.from(solution))
+  }
+  assert.equal(digest.digest('hex'), '0b2610a007a50a53a14b463a94e2aa4219677c4e5ed0aa51ae78a5cb2ae7f825')
 })
 
 test('solver distinguishes a unique supplied example from impossible and ambiguous boards', () => {

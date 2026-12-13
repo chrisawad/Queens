@@ -135,6 +135,12 @@ test('ranked games check each new board and show who promoted it in history', as
   assert.equal(await firstHistory.getByRole('button', { name: 'Done', exact: true }).count(), 0)
   await firstHistory.getByRole('button', { name: 'Close history', exact: true }).click()
   await firstHistory.waitFor({ state: 'hidden' })
+  const submitted = () => calls.filter(call => call.page === alice && call.path === 'finish').length
+  assert.equal(submitted(), 1)
+  await alice.getByRole('button', { name: 'View leaderboard scores' }).click()
+  await firstScores.locator('.your-entry').waitFor()
+  assert.equal(submitted(), 1, 'viewing a verified score only reads the standings')
+  await firstScores.getByRole('button', { name: 'Close leaderboard' }).click()
   const secondScores = await solve(bob, gameB)
   assert.match(await secondScores.innerText(), /Ruby/)
   assert.match(await secondScores.innerText(), /Violet \(you\)/)
@@ -174,6 +180,7 @@ test('ranked games check each new board and show who promoted it in history', as
   await newBoard(otherTab)
   await otherTab.getByText(/Ranked queue caught up/).waitFor()
   assert.deepEqual(tabQueueCalls, ['available'])
+  assert.equal(queueCalls(), beforeCaughtUp + 1, 'the other tab owns its queue check')
   await otherTab.close()
   await alice.bringToFront()
   // Headless tabs can stay visible simultaneously. Resume the board the other tab saved.

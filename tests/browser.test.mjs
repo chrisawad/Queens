@@ -162,7 +162,7 @@ test('a mouse drag crosses empty squares once and Undo restores the stroke after
   await page.mouse.move(first.x, first.y)
   await page.mouse.up()
 
-  const row = page.locator('.cell:nth-child(-n+7)')
+  const row = page.locator('.board-grid [role="row"]').first().locator('.cell')
   assert.deepEqual(await row.evaluateAll(nodes => nodes.map(node => node.dataset.mark)),
     ['x', 'x', 'queen', 'x', 'x', 'x', 'x'])
   await page.reload()
@@ -486,6 +486,61 @@ test('installed-app detection recognizes the served app ID without a manifest UR
   await button(settings, 'Install Queens').waitFor({ state: 'hidden' })
 })
 
+test('one move writes a single complete session before the next clock tick', async t => {
+  const { page } = await openGame(t)
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem
+    window.savedMoves = []
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'queens.session.v1' && JSON.parse(value).marks[0] === 'x') window.savedMoves.push(value)
+      return set.call(this, key, value)
+    }
+  })
+  await cell(page, 0).click()
+  await waitMark(page, 0, 'x')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const writes = await page.evaluate(() => window.savedMoves.map(value => JSON.parse(value)))
+  assert.ok(writes.length)
+  assert.equal(writes.filter(game => Math.floor(game.elapsedMs / 1000) === Math.floor(writes[0].elapsedMs / 1000)).length, 1)
+})
+
+test('a late ranked start cannot replace another window’s newer Standard game', async t => {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  t.after(() => context.close())
+  async function chooser() {
+    const page = await context.newPage()
+    await page.goto(base)
+    await dismissInstall(page)
+    await page.locator('.mode-option.ranked').waitFor()
+    return page
+  }
+  const older = await chooser()
+  const newer = await chooser()
+  let release
+  const delayed = new Promise(resolve => { release = resolve })
+  await older.route('**/api/leaderboard/start', async route => {
+    await delayed
+    const { requestId } = route.request().postDataJSON()
+    await route.fulfill({ json: { id: requestId, board: 12, version: 1, seed: 220, elapsedMs: 3500, name: 'Test' } })
+  })
+  await older.bringToFront()
+  await older.locator('.mode-option.ranked').click()
+  await older.getByLabel('Public name').fill('Test')
+  await Promise.all([older.waitForRequest('**/start'), button(older, 'Start leaderboard game').click()])
+  await newer.bringToFront()
+  await newer.getByRole('button', { name: /^Standard\b/ }).click()
+  await cell(newer, 0).click()
+  await cell(newer, 1).click()
+  const response = older.waitForResponse('**/start')
+  release()
+  await response
+  await older.bringToFront()
+  await waitMark(older, 1, 'x')
+  const saved = await older.evaluate(() => JSON.parse(localStorage.getItem('queens.session.v1')))
+  assert.equal(saved.ranked, undefined)
+  assert.deepEqual(saved.marks.slice(0, 2), ['x', 'x'])
+})
+
 test('closing an older window preserves the moves made in a newer window', async t => {
   const { page: older, context } = await openGame(t)
   const original = await regions(older)
@@ -760,6 +815,17 @@ test('offline reload restores progress, local fonts, and fresh-board generation'
   const response = await page.reload()
   assert.ok(response?.fromServiceWorker())
   await ready(page)
+  // These features may first be opened after a player has lost their connection.
+  const lazyFeatures = await page.evaluate(async () => {
+    const cacheNames = await caches.keys()
+    const assets = await Promise.all(cacheNames.map(async name => (await caches.open(name)).keys()))
+    const paths = assets.flat().map(request => request.url)
+    return Promise.all(['ChallengeQR', 'HistoryDialog', 'WinConfetti'].map(async feature => {
+      const chunk = paths.find(path => path.includes('/assets/' + feature + '-') && path.endsWith('.js'))
+      return chunk && typeof (await import(chunk)).default === 'function'
+    }))
+  })
+  assert.deepEqual(lazyFeatures, [true, true, true])
   await dismissInstall(page)
   assert.deepEqual(await regions(page), original)
   await waitMark(page, 0, 'x')

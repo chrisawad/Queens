@@ -18,7 +18,7 @@ RUN corepack enable
 COPY leaderboard/package.json leaderboard/pnpm-lock.yaml leaderboard/pnpm-workspace.yaml ./
 RUN corepack pnpm@10.34.9 install --frozen-lockfile
 COPY leaderboard ./
-COPY src/puzzle.ts /app/src/puzzle.ts
+COPY src/puzzle.ts src/leaderboardContract.ts /app/src/
 ENV PATH="/app/leaderboard/node_modules/.bin:${PATH}"
 ENV QUEENS_D1_ID=00000000-0000-4000-8000-000000000001
 RUN cf workers types && tsc --noEmit && cf build

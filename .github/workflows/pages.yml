@@ -2,14 +2,52 @@ name: Deploy Queens to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event.pull_request.number || 'release' }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      COMPOSE_PROJECT_NAME: queens-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PROFILES: test
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build local app and start an isolated leaderboard
+        run: |
+          docker compose build
+          docker compose up --wait app
+      - name: Lint application and Worker
+        run: docker compose run --rm --no-deps browser-test pnpm lint
+      # Ranked tests must be the first players in the disposable database.
+      - name: Verify ranked play and score submissions
+        run: docker compose run --rm --no-deps browser-test pnpm test:ranked-browser
+      - name: Start remaining checks with fresh scores
+        run: |
+          docker compose down --volumes
+          docker compose up --wait app
+      - name: Verify gameplay, offline support, and installation
+        run: docker compose run --rm --no-deps browser-test pnpm test:browser
+      - name: Check accessibility in Chromium
+        run: docker compose run --rm --no-deps browser-test pnpm test:accessibility
+      - name: Show preview logs on failure
+        if: failure()
+        run: docker compose logs app leaderboard
+      - name: Remove preview and temporary scores
+        if: always()
+        run: docker compose down --volumes
+
   build:
+    needs: verify
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read

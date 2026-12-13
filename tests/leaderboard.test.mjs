@@ -154,6 +154,47 @@ test('a finisher outside the first 25 still sees their own position and tied tim
   assert.equal(page.entries.at(-1).mine, 0)
 })
 
+test('a large board only reads visible player names and preserves ties across page boundaries', async t => {
+  const { sqlite, post, get } = fixture(t)
+  const seed = 29
+  const { regions, solution: queens } = generatePuzzle(seed)
+  const opening = { firstRun: true, hintsUsed: false, elapsedMs: 9000, regions, queens }
+  const { data: board } = await post('publish', alice, { seed, name: 'Publisher', opening })
+
+  // 24 faster scores place the publisher in the last slot. Another three players
+  // share that rank on the following page. The final row is an unfinished attempt.
+  sqlite.exec(`WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<10001)
+    INSERT INTO players(id,token_hash,name) SELECT i+1,'token'||i,'Player '||i FROM ids`)
+  sqlite.prepare(`INSERT INTO attempts(id,player_id,board,started_ms,elapsed_ms)
+    SELECT 'attempt'||id,id,?,1,CASE WHEN id<=10001 THEN ((id-2)/3+1)*1000 END FROM players WHERE id>1`).run(board.id)
+
+  // Count SQLite's name lookups instead of asserting wall-clock thresholds on CI.
+  let lookups = 0
+  sqlite.function('read_name', name => { lookups++; return name })
+  sqlite.exec('CREATE TEMP VIEW players AS SELECT id,token_hash,read_name(name) AS name FROM main.players')
+  const page = async (offset, token) => (await get(`boards/${board.id}?offset=${offset}`, token)).json()
+  const first = await page(0)
+  assert.equal(first.total, 10001)
+  assert.equal(first.entries.length, 25)
+  assert.equal(lookups, 25)
+  assert.equal(first.entries.at(-1).name, 'Publisher')
+  assert.equal(first.entries.at(-1).rank, 25)
+  const second = await page(25, alice)
+  assert.equal(second.entries.length, 26)
+  assert.deepEqual(second.entries.slice(0, 5).map(e => [e.name, e.rank, e.mine, e.opening]), [
+    ['Publisher', 25, 1, 1], ['Player 25', 25, 0, 0], ['Player 26', 25, 0, 0],
+    ['Player 27', 25, 0, 0], ['Player 28', 29, 0, 0],
+  ])
+  const middle = await page(24, alice)
+  assert.equal(middle.entries.length, 25)
+  assert.equal(middle.entries.filter(e => e.mine).length, 1)
+  lookups = 0
+  const last = await page(10000)
+  assert.equal(lookups, 1)
+  assert.equal(last.entries[0].rank, 10001)
+  assert.equal(last.entries[0].name, 'Player 10000')
+})
+
 test('history sorts both ways by solve time across pages and keeps scoreless boards last', async t => {
   const { sqlite, post, get } = fixture(t)
   await post('publish', alice, { seed: 30 })

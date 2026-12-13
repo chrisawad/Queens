@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
 import type { Mark } from './session'
 
@@ -17,21 +17,22 @@ function cellAt(grid: HTMLElement, x: number, y: number) {
   return button && grid.contains(button) ? Number(button.dataset.index) : null
 }
 
-export function useCrossOutDrag(board: RefObject<HTMLDivElement | null>, marks: Mark[], disabled: boolean, crossOut: (cells: Set<number>) => void) {
+export function useCrossOutDrag(board: RefObject<HTMLDivElement | null>, marks: readonly Mark[], disabled: boolean, crossOut: (cells: Set<number>) => void) {
   const stroke = useRef<Stroke | null>(null)
   const suppressClick = useRef(false)
   const [preview, setPreview] = useState<Set<number> | null>(null)
 
-  function cancel() {
+  const cancel = useCallback(() => {
     if (!stroke.current) return
     stroke.current = null
     suppressClick.current = true
     setPreview(null)
-  }
+  }, [])
+
+  // Discard unfinished strokes when a move or dialog replaces the current position.
+  useEffect(() => cancel, [cancel, marks, disabled])
 
   useEffect(() => {
-    // A new position, a dialog, or leaving the window cancels an unfinished stroke.
-    cancel()
     const grid = board.current
     function preventFling(event: TouchEvent) {
       // A fast swipe can otherwise start a fling that consumes the next tap on Undo.
@@ -43,7 +44,7 @@ export function useCrossOutDrag(board: RefObject<HTMLDivElement | null>, marks: 
       grid?.removeEventListener('touchmove', preventFling)
       window.removeEventListener('blur', cancel)
     }
-  }, [board, marks, disabled])
+  }, [board, cancel])
 
   function start(event: BoardPointer) {
     if (disabled || !event.isPrimary || event.button !== 0 || stroke.current) return

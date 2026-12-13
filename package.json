@@ -6,11 +6,14 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/build-worker.mjs",
-    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs tests/leaderboard.test.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/build-worker.mjs && node scripts/check-bundle.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "lint": "eslint src leaderboard/worker.ts",
+    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs tests/gameState.test.mjs tests/leaderboard.test.mjs tests/leaderboardClient.test.mjs",
     "test:generator": "node --experimental-strip-types --test tests/generator.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs tests/install.test.mjs",
-    "test:ranked-browser": "node --experimental-strip-types --test tests/ranked-browser.test.mjs"
+    "test:ranked-browser": "node --experimental-strip-types --test tests/ranked-browser.test.mjs",
+    "test:accessibility": "node --test tests/accessibility.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fredoka": "5.3.0",
@@ -21,10 +24,15 @@
     "react-dom": "19.2.8"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@babel/core": "8.1.7",
+    "@babel/eslint-parser": "8.1.7",
     "@types/canvas-confetti": "1.9.0",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.3",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "playwright-core": "1.65.1",
     "typescript": "7.0.2",
     "vite": "8.1.5"

@@ -1,12 +1,12 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import qrcode from 'qrcode-generator'
+import { lazy, Suspense, useEffectEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { standingsPageSize } from './leaderboardContract'
 import { Crown, Icon } from './Icons'
-import { available, boardStandings, LeaderboardError, leaderboardHistory, leaderboardLink, savedName, startRanked } from './leaderboard'
-import type { HistoryCursor, HistoryPage, HistoryQuery, Standings } from './leaderboard'
+import { available, boardStandings, LeaderboardError, leaderboardLink, savedName, startRanked } from './leaderboard'
+import type { HistoryPage, Standings } from './leaderboard'
 import { LinkCopy, shareLink, ToolbarIcon } from './GameChrome'
 import { openingSkipReason, randomKey } from './session'
 import type { GameSession } from './session'
-import { generatePuzzle } from './puzzle'
+const ChallengeQR = lazy(() => import('./ChallengeQR'))
 
 export function formatTime(ms: number) {
   const seconds = Math.floor(ms / 1000)
@@ -86,101 +86,11 @@ export function ModePicker({ requestId, onChoose, leaderboardFirst, onLeaderboar
   </section>
 }
 
-function scoreTime(ms: number) {
+export function scoreTime(ms: number) {
   return formatTime(ms) + '.' + String(ms % 1000).padStart(3, '0')
 }
 
 export type HistoryBoard = Pick<HistoryPage['boards'][number], 'board' | 'seed'>
-const defaultHistoryQuery: HistoryQuery = { filter: 'all', sort: 'newest' }
-const historyDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-// Loading another history page shouldn't regenerate the puzzles already on screen.
-const BoardPreview = memo(function BoardPreview({ seed, colors }: { seed: number; colors: readonly string[] }) {
-  return <span className="history-board" aria-hidden="true">{generatePuzzle(seed).regions.map((region, cell) =>
-    <span key={cell} style={{ background: colors[region] }} />)}</span>
-})
-
-export function HistoryDialog({ regionColors, selectBoard, close }: {
-  regionColors: readonly string[]; selectBoard: (board: HistoryBoard) => void; close: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [boards, setBoards] = useState<HistoryPage['boards']>([])
-  const [query, setQuery] = useState(defaultHistoryQuery)
-  const [next, setNext] = useState<HistoryCursor | null>(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const pending = useRef<AbortController | null>(null)
-  const load = useCallback(async (options: HistoryQuery, cursor?: HistoryCursor) => {
-    pending.current?.abort()
-    const controller = new AbortController()
-    pending.current = controller
-    const { signal } = controller
-    setLoading(true)
-    setError('')
-    try {
-      const page = await leaderboardHistory(options, signal, cursor)
-      if (signal.aborted) return
-      setBoards(previous => cursor ? [...previous, ...page.boards] : page.boards)
-      setNext(page.next)
-    } catch (cause) {
-      if (!signal.aborted) setError(messageFor(cause))
-    } finally {
-      if (!signal.aborted) setLoading(false)
-    }
-  }, [])
-  useEffect(() => {
-    dialog.current?.showModal()
-    void load(defaultHistoryQuery)
-    return () => pending.current?.abort()
-  }, [load])
-  function changeQuery(options: HistoryQuery) {
-    setQuery(options)
-    setBoards([])
-    setNext(null)
-    void load(options)
-  }
-  return <dialog className="history-dialog" ref={dialog} aria-labelledby="history-title" onClose={close}>
-    <header className="dialog-close-heading">
-      <h1 className="leaderboard-title" id="history-title"><Crown gold />Leaderboard history</h1>
-      <form method="dialog">
-        <button className="dialog-icon-button" aria-label="Close history" autoFocus><Icon name="cross" /></button>
-      </form>
-    </header>
-    <search className="history-filters" aria-label="Filter leaderboard history">
-      <div><label htmlFor="history-filter">Show</label>
-        <select id="history-filter" value={query.filter} onChange={event => changeQuery({ ...query, filter: event.target.value as HistoryQuery['filter'] })}>
-          <option value="all">All boards</option><option value="promoted">My promotions</option>
-          <option value="ranked">Ranked games</option><option value="unscored">Without my time</option>
-        </select></div>
-      <div><label htmlFor="history-sort">Sort by</label>
-        <select id="history-sort" value={query.sort} onChange={event => changeQuery({ ...query, sort: event.target.value as HistoryQuery['sort'] })}>
-          <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
-          <option value="shortest">Shortest time</option><option value="longest">Longest time</option>
-        </select></div>
-    </search>
-    {boards.length > 0 && <ul className="history-list" role="list">
-      {boards.map(entry => <li key={entry.board}><button type="button" aria-haspopup="dialog" onClick={() => selectBoard(entry)}>
-        <BoardPreview seed={entry.seed} colors={regionColors} />
-        <span className="history-details">
-          <strong>{entry.elapsedMs === null ? 'No personal time' : <>
-            <span><span className="rank">#{entry.rank}</span> of {entry.total}</span>
-            <span className="personal-time">{scoreTime(entry.elapsedMs)}</span>
-          </>}</strong>
-          <small>{entry.promoted ? 'Promoted by you' : entry.publisherName ? <>Promoted by <bdi>{entry.publisherName}</bdi></> :
-            entry.hasPublisher ? 'Promoted by an unnamed player' : 'Ranked'}
-            {entry.elapsedMs === null && ` · ${entry.total} ${entry.total === 1 ? 'time' : 'times'} posted`}</small>
-          {entry.activity > 0 && <time dateTime={new Date(entry.activity).toISOString()}>{historyDate.format(entry.activity)}</time>}
-        </span>
-        <span className="history-arrow" aria-hidden="true">›</span>
-      </button></li>)}
-    </ul>}
-    {loading && <p role="status">Loading history…</p>}
-    {error ? <><p role="alert">{error}</p><button type="button" onClick={() => void load(query, next ?? undefined)}>Try again</button></> :
-      !loading && !boards.length && <p>{query.filter === 'all' ? 'Play a leaderboard game or promote a board to see it here.' : 'No boards match this filter.'}</p>}
-    {next && !error && <button type="button" disabled={loading} onClick={() => void load(query, next)}>Load more boards</button>}
-  </dialog>
-}
-
 export function openingSkipExplanation(game: GameSession) {
   switch (openingSkipReason(game)) {
     case 'hint': return 'you used a hint'
@@ -230,12 +140,6 @@ function ChallengeDialog({ url, close }: { url: string; close: () => void }) {
   const title = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const [shareStatus, setShareStatus] = useState('')
-  const [qrImage] = useState(() => {
-    const code = qrcode(0, 'M')
-    code.addData(url)
-    code.make()
-    return code.createDataURL(5)
-  })
   useLayoutEffect(() => {
     const element = dialog.current!
     element.showModal()
@@ -254,7 +158,7 @@ function ChallengeDialog({ url, close }: { url: string; close: () => void }) {
       <h1 id={title}>Challenge a friend</h1>
       <form method="dialog"><button className="dialog-icon-button" aria-label="Close challenge"><Icon name="cross" /></button></form>
     </header>
-    <img className="challenge-qr" src={qrImage} alt="QR code for this board’s leaderboard" />
+    <Suspense fallback={null}><ChallengeQR url={url} /></Suspense>
     <div className="challenge-actions">
       <button type="button" className="primary" autoFocus onClick={() => void share()}><ToolbarIcon name="share" />Share</button>
       <LinkCopy url={url} label="Board leaderboard link" hideUrl />
@@ -275,7 +179,8 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
   const [loading, setLoading] = useState(true)
   const [challengeOpen, setChallengeOpen] = useState(false)
   const [challengeEntry] = useState(randomKey)
-  const verified = useRef(false)
+  const loadPage = useEffectEvent((signal: AbortSignal) =>
+    verify ? verify() : boardStandings(board, offset, personal, signal))
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     function syncChallenge({ state }: PopStateEvent) {
@@ -291,10 +196,9 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
     setError(null)
     setLoading(true)
     // Leaving the dialog cancels reads, never a player's pending score submission.
-    const request = verify && !verified.current ? verify() : boardStandings(board, offset, personal, signal)
+    const request = loadPage(signal)
     request.then(data => {
       if (signal.aborted) return
-      if (verify) verified.current = true
       setScores(data)
     }).catch(cause => {
       if (!signal.aborted) setError({ message: messageFor(cause), missing: cause instanceof LeaderboardError && cause.code === 'board_missing' })
@@ -303,7 +207,7 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
     const reconnect = () => setRetry(n => n + 1)
     window.addEventListener('online', reconnect, { signal })
     return () => controller.abort()
-  }, [board, personal, verify, retry, offset])
+  }, [board, personal, retry, offset])
   function openChallenge() {
     if (window.history.state?.queensChallenge === challengeEntry) return
     // Keep the board URL intact and give browser-level Back its own step.
@@ -340,10 +244,10 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
             <th scope="row"><bdi>{entry.name}</bdi>{entry.mine ? ' (you)' : ''}{Boolean(entry.opening) && <small>Opening time</small>}</th>
             <td className={entry.mine ? 'personal-time' : undefined}>{scoreTime(entry.elapsedMs)}</td>
           </tr>)}</tbody></table> : !notice && <p>No times posted yet.</p>}
-        {scores.total > 25 && <nav className="score-pages" aria-label="Standings pages" aria-busy={loading}>
-          <button disabled={loading || offset === 0} onClick={() => setOffset(n => n - 25)}>Previous page</button>
-          <span>{Math.floor(offset / 25) + 1} / {Math.ceil(scores.total / 25)}</span>
-          <button disabled={loading || offset + 25 >= scores.total} onClick={() => setOffset(n => n + 25)}>Next page</button>
+        {scores.total > standingsPageSize && <nav className="score-pages" aria-label="Standings pages" aria-busy={loading}>
+          <button disabled={loading || offset === 0} onClick={() => setOffset(n => n - standingsPageSize)}>Previous page</button>
+          <span>{Math.floor(offset / standingsPageSize) + 1} / {Math.ceil(scores.total / standingsPageSize)}</span>
+          <button disabled={loading || offset + standingsPageSize >= scores.total} onClick={() => setOffset(n => n + standingsPageSize)}>Next page</button>
         </nav>}
       </>}
     <form className="score-actions" method="dialog">

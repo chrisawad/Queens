@@ -1,8 +1,8 @@
 export interface Puzzle {
-  size: number
-  regions: number[]
+  readonly size: number
+  readonly regions: readonly number[]
   /** Flat indices, one per row, ordered from top to bottom. */
-  solution: number[]
+  readonly solution: readonly number[]
 }
 
 const size = 7
@@ -27,11 +27,13 @@ function seededRandom(seed: number) {
   }
 }
 
-function shuffled<T>(values: T[], random: () => number): T[] {
-  const result = values.slice()
+function shuffledRegions(random: () => number) {
+  const result = Array.from({ length: size }, (_, id) => id)
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
+    const value = result[i]!
+    result[i] = result[j]!
+    result[j] = value
   }
   return result
 }
@@ -64,18 +66,18 @@ const placementsUsing = Array.from({ length: area }, (_, cell) =>
   placements.filter(placement => placement.includes(cell)),
 )
 
-function fitsRegions(placement: number[], regions: number[]): boolean {
+function fitsRegions(placement: readonly number[], regions: readonly number[]): boolean {
   let used = 0
   for (const cell of placement) {
     const region = regions[cell]
-    if (region === empty || (used & (1 << region))) return false
+    if (region === undefined || region === empty || (used & (1 << region))) return false
     used |= 1 << region
   }
   return true
 }
 
 // A count capped at two distinguishes impossible, unique, and ambiguous boards.
-export function countSolutions(regions: number[]): number {
+export function countSolutions(regions: readonly number[]): number {
   let count = 0
   for (const placement of placements) {
     if (fitsRegions(placement, regions) && ++count === 2) break
@@ -83,28 +85,43 @@ export function countSolutions(regions: number[]): number {
   return count
 }
 
-function growRegions(solution: number[], regionOrder: number[], random: () => number): number[] | undefined {
+function seedRegions(solution: readonly number[], regionOrder: readonly number[]) {
   const regions = Array<number>(area).fill(empty)
+  solution.forEach((cell, row) => { regions[cell] = regionOrder[row]! })
+  return regions
+}
+
+function createsSolution(cell: number, regions: readonly number[]) {
+  for (const placement of placementsUsing[cell]!) {
+    if (fitsRegions(placement, regions)) return true
+  }
+  return false
+}
+
+function growRegions(solution: readonly number[], regionOrder: readonly number[], random: () => number): number[] | undefined {
+  const regions = seedRegions(solution, regionOrder)
   const sizes = Array<number>(size).fill(1)
   const growth = Array.from({ length: size }, () => 0.65 + random())
   // Vary the outlines while allowing some small, approachable starting regions.
-  growth[regionOrder[0]] *= 0.4
+  const firstRegion = regionOrder[0]!
+  growth[firstRegion] = growth[firstRegion]! * 0.4
   const rejected = Array<number>(area).fill(0)
-  solution.forEach((cell, row) => { regions[cell] = regionOrder[row] })
   for (let filled = size; filled < area; filled++) {
     let chosenCell = -1
     let chosenRegion = -1
     let best = Infinity
     for (let cell = 0; cell < area; cell++) {
       if (regions[cell] !== empty) continue
-      const adjacent = neighbors[cell]
-      let tried = rejected[cell]
+      const adjacent = neighbors[cell]!
+      let tried = rejected[cell]!
       for (const neighbor of adjacent) {
-        const region = regions[neighbor]
+        const region = regions[neighbor]!
         if (region === empty || (tried & (1 << region))) continue
         tried |= 1 << region
-        const sharedEdges = adjacent.filter(index => regions[index] === region).length
-        const weight = growth[region] * sharedEdges ** 2 / Math.sqrt(sizes[region])
+        // Count in place. The neighbor order determines which candidate receives each seeded draw.
+        let sharedEdges = 0
+        for (const index of adjacent) if (regions[index] === region) sharedEdges++
+        const weight = growth[region]! * sharedEdges ** 2 / Math.sqrt(sizes[region]!)
         // An exponential race chooses each frontier entry in proportion to its weight.
         const score = -Math.log(1 - random()) / weight
         if (score >= best) continue
@@ -117,27 +134,26 @@ function growRegions(solution: number[], regionOrder: number[], random: () => nu
     regions[chosenCell] = chosenRegion
     // Only a placement using the new square can become possible in this step.
     // Once possible, it would survive all subsequent growth on this attempt.
-    if (placementsUsing[chosenCell].some(placement => fitsRegions(placement, regions))) {
+    if (createsSolution(chosenCell, regions)) {
       regions[chosenCell] = empty
-      rejected[chosenCell] |= 1 << chosenRegion
+      rejected[chosenCell] = rejected[chosenCell]! | (1 << chosenRegion)
       filled--
     } else {
-      sizes[chosenRegion]++
+      sizes[chosenRegion] = sizes[chosenRegion]! + 1
     }
   }
   return regions
 }
 
-function growFallback(solution: number[], regionOrder: number[]): number[] {
+function growFallback(solution: readonly number[], regionOrder: readonly number[]): number[] {
   // Six singleton regions force their queens, and the remaining column forces
   // the seventh. Non-touching seed squares leave their complement connected.
-  const regions = Array<number>(area).fill(empty)
-  solution.forEach((cell, row) => { regions[cell] = regionOrder[row] })
-  const frontier = [solution[0]]
-  for (let i = 0; i < frontier.length; i++) {
-    for (const neighbor of neighbors[frontier[i]]) {
+  const regions = seedRegions(solution, regionOrder)
+  const frontier = [solution[0]!]
+  for (const cell of frontier) {
+    for (const neighbor of neighbors[cell]!) {
       if (regions[neighbor] !== empty) continue
-      regions[neighbor] = regionOrder[0]
+      regions[neighbor] = regionOrder[0]!
       frontier.push(neighbor)
     }
   }
@@ -146,8 +162,8 @@ function growFallback(solution: number[], regionOrder: number[]): number[] {
 
 export function generatePuzzle(seed: number): Puzzle {
   const random = seededRandom(seed)
-  const order = shuffled(Array.from({ length: size }, (_, id) => id), random)
-  const solution = placements[Math.floor(random() * placements.length)]
+  const order = shuffledRegions(random)
+  const solution = placements[Math.floor(random() * placements.length)]!
   for (let attempt = 0; attempt < 24; attempt++) {
     const regions = growRegions(solution, order, random)
     if (regions && countSolutions(regions) === 1) {

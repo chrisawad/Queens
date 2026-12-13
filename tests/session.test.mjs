@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { generatePuzzle } from '../src/puzzle.ts'
-import { freshSession, hintFor, initSession, inspect, nextSeed, saveSession } from '../src/session.ts'
+import { checkpointSession, freshSession, hintFor, initSession, inspect, nextSeed, savedElsewhere, saveSession } from '../src/session.ts'
 
 const example = {
   size: 7,
@@ -82,6 +82,15 @@ test('saved play resumes, malformed data starts fresh, and storage failures pres
   saveSession(game)
   assert.deepEqual(initSession(), game)
   const [key] = storage.keys()
+  const ticking = initSession()
+  const newerTime = JSON.stringify({ ...ticking, elapsedMs: ticking.elapsedMs + 1 })
+  storage.set(key, newerTime)
+  assert.equal(savedElsewhere(), false, 'clock-only updates keep the current move valid')
+  assert.equal(savedElsewhere('snapshot'), true)
+  checkpointSession(ticking, 14000)
+  assert.equal(storage.get(key), newerTime, 'the older window cannot rewind the newer clock')
+  storage.set(key, JSON.stringify({ ...ticking, openingSkipped: 'hint' }))
+  assert.equal(savedElsewhere(), true, 'metadata changes require a restore even with identical marks')
   for (const corrupt of ['{', 'null', '42', JSON.stringify({ ...game, marks: [] }),
     JSON.stringify({ ...game, history: [{ cell: 49, previous: 'x' }] }),
     JSON.stringify({ ...game, marks: Array(49).fill('rook') })]) {

@@ -1,5 +1,5 @@
 import { generatePuzzle, type Puzzle } from './puzzle.ts'
-import type { RankedAttempt } from './leaderboard'
+import type { RankedAttempt } from './leaderboardContract.ts'
 
 export type Mark = 'empty' | 'x' | 'queen'
 type OpeningSkipReason = 'hint' | 'reset' | 'replay'
@@ -8,6 +8,7 @@ export interface GameSession {
   // Older saves have no mode fields and resume as standard games.
   choosing?: string
   ranked?: RankedAttempt
+  rankedVerified?: true
   rankedForfeit?: 'hint' | 'reset'
   promoted?: number
   standardRun?: string
@@ -32,18 +33,18 @@ function readReplaySeed() {
 
 export const replaySeed = readReplaySeed()
 // Each replay tab has its own save. It never replaces the active game.
-const storageKey = replaySeed === null ? 'queens.session.v1' : 'queens.replay.v1.' + replaySeed
+export const storageKey = replaySeed === null ? 'queens.session.v1' : 'queens.replay.v1.' + replaySeed
 const gameStorage = () => replaySeed === null ? localStorage : sessionStorage
 const markCount = 49
 let lastSnapshot: string | null = null
-let currentMarks: Mark[] | undefined
+let activeSave: GameSession | undefined
 
 export function freshSession(seed: number, number: number): GameSession {
   return { seed, number, marks: Array<Mark>(markCount).fill('empty'), history: [], elapsedMs: 0, finished: false }
 }
 
 export function nextSeed(): number {
-  return crypto.getRandomValues(new Uint32Array(1))[0]
+  return crypto.getRandomValues(new Uint32Array(1))[0]!
 }
 
 // A reload resumes the same run. A later game on this seed cannot qualify again.
@@ -62,10 +63,8 @@ export function eligibleOpening(game: GameSession) {
   try { return localStorage.getItem(runKey(game.seed)) === game.standardRun } catch { return false }
 }
 
-export function endOpeningEligibility(game: GameSession, reason: OpeningSkipReason) {
-  game.standardRun = undefined
-  game.openingSkipped ??= reason
-  try { localStorage.setItem(runKey(game.seed), game.openingSkipped) } catch { /* The session still tracks why the run ended. */ }
+export function skipOpening(game: GameSession, reason: OpeningSkipReason): GameSession {
+  return { ...game, standardRun: undefined, openingSkipped: game.openingSkipped ?? reason }
 }
 
 function isOpeningSkipReason(value: unknown): value is OpeningSkipReason {
@@ -103,6 +102,8 @@ function validSession(data: unknown): data is GameSession {
       && /^[0-9a-f]{64}$/.test(data.ranked.id) && data.ranked.version === 1
       && isIntegerInRange(data.ranked.board, 1, Number.MAX_SAFE_INTEGER)
       && isIntegerInRange(data.ranked.localStart, 1, Number.MAX_SAFE_INTEGER)))
+    && !(data.choosing && data.ranked)
+    && (data.rankedVerified === undefined || (data.rankedVerified === true && data.ranked !== undefined && !data.rankedForfeit))
     && (data.rankedForfeit === undefined || (data.ranked !== undefined && (data.rankedForfeit === 'hint' || data.rankedForfeit === 'reset')))
     && (data.promoted === undefined || isIntegerInRange(data.promoted, 1, Number.MAX_SAFE_INTEGER))
     && (data.standardRun === undefined || (typeof data.standardRun === 'string' && /^[0-9a-f]{64}$/.test(data.standardRun)))
@@ -118,16 +119,19 @@ function validSession(data: unknown): data is GameSession {
     && typeof data.finished === 'boolean'
 }
 
-export function initSession(): GameSession {
+export function restoreSession() {
   try {
     const saved = gameStorage().getItem(storageKey)
     lastSnapshot = saved
     if (saved) {
       const data: unknown = JSON.parse(saved)
       if (validSession(data) && (replaySeed === null || (data.seed === replaySeed && !data.choosing && !data.ranked && !data.promoted))) {
-        data.finished = inspect(generatePuzzle(data.seed), data.marks).won
-        currentMarks = data.marks
-        return data
+        const puzzle = generatePuzzle(data.seed)
+        const position = inspect(puzzle, data.marks)
+        data.finished = position.won
+        if (!data.finished) delete data.rankedVerified
+        activeSave = data
+        return { game: data, puzzle, position }
       }
     }
   } catch {
@@ -135,34 +139,57 @@ export function initSession(): GameSession {
   }
   const first = freshSession(replaySeed ?? 10, 1)
   if (replaySeed === null) first.choosing = randomKey()
-  currentMarks = first.marks
-  return first
+  const puzzle = generatePuzzle(first.seed)
+  activeSave = first
+  return { game: first, puzzle, position: inspect(puzzle, first.marks) }
+}
+
+export function initSession(): GameSession {
+  return restoreSession().game
 }
 
 export function randomKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('')
 }
 
-export function saveSession(game: GameSession): void {
+function writeSnapshot(game: GameSession): void {
   try {
     const json = JSON.stringify(game)
+    if (json === lastSnapshot) return
     gameStorage().setItem(storageKey, json)
     lastSnapshot = json
-    currentMarks = game.marks
   } catch {
     // The in-memory session remains playable if storage is unavailable or full.
   }
 }
 
-export function savedElsewhere(): boolean {
-  try { return gameStorage().getItem(storageKey) !== lastSnapshot }
-  catch { return false }
+export function saveSession(game: GameSession): void {
+  if (game.openingSkipped && replaySeed === null &&
+      (activeSave?.seed !== game.seed || activeSave.openingSkipped !== game.openingSkipped)) {
+    try { localStorage.setItem(runKey(game.seed), game.openingSkipped) } catch { /* Tracked in the session too. */ }
+  }
+  activeSave = game
+  writeSnapshot(game)
+}
+
+// A second visible window can tick while this window is handling a tap.
+// A tick alone cannot invalidate the move, but it must stop stale clock writes.
+export function savedElsewhere(compare: 'game' | 'snapshot' = 'game'): boolean {
+  let saved: string | null
+  try { saved = gameStorage().getItem(storageKey) } catch { return false }
+  if (saved === lastSnapshot) return false
+  if (compare === 'snapshot' || !saved || !activeSave) return true
+  try {
+    const other: unknown = JSON.parse(saved)
+    if (!isRecord(other) || typeof other.elapsedMs !== 'number' || !Number.isFinite(other.elapsedMs) || other.elapsedMs < 0) return true
+    return saved !== JSON.stringify({ ...activeSave, elapsedMs: other.elapsedMs })
+  } catch { return true }
 }
 
 // A timer tick or a closing tab may arrive after a move in the installed app.
-// Only an explicit gameplay action may replace another window's latest save.
-export function checkpointSession(game: GameSession): void {
-  if (currentMarks === game.marks && !savedElsewhere()) saveSession(game)
+// Check the whole session identity because a hint or promotion can reuse its marks.
+export function checkpointSession(game: GameSession, elapsedMs: number): void {
+  if (game === activeSave && !savedElsewhere('snapshot')) writeSnapshot({ ...game, elapsedMs })
 }
 
 function conflictReason(puzzle: Puzzle, a: number, b: number): string {
@@ -219,17 +246,17 @@ export function hintFor(puzzle: Puzzle, marks: Mark[]): { cell: number; text: st
   const candidates = marks.flatMap((mark, cell) =>
     mark === 'empty' && queens.every(other => !conflictReason(puzzle, cell, other)) ? [cell] : [])
   const groups: { name: string; id: (cell: number) => number }[] = [
-    { name: 'region', id: cell => puzzle.regions[cell] },
+    { name: 'region', id: cell => puzzle.regions[cell]! },
     { name: 'row', id: cell => Math.floor(cell / puzzle.size) },
     { name: 'column', id: cell => cell % puzzle.size },
   ]
   for (const { name, id } of groups) {
     const counts = Array<number>(puzzle.size).fill(0)
-    candidates.forEach(cell => { counts[id(cell)]++ })
+    candidates.forEach(cell => { counts[id(cell)]!++ })
     const forced = remaining.find(cell => counts[id(cell)] === 1)
     if (forced !== undefined) {
       return { cell: forced, text: 'Only the highlighted square is available for a queen in this ' + name + '.' }
     }
   }
-  return { cell: remaining[0], text: 'A queen belongs in the highlighted square. Once placed, she rules out the rest of her row, column, and region.' }
+  return { cell: remaining[0]!, text: 'A queen belongs in the highlighted square. Once placed, she rules out the rest of her row, column, and region.' }
 }

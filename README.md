@@ -48,14 +48,16 @@ The GitHub Pages build accepts the repository variable `QUEENS_LEADERBOARD_API` 
 
 ## Build and verify
 
-Docker builds with Node 22 Alpine and pnpm 10.34.9, runs the generator and session tests, and serves the production site through nginx. With the preview running, run the browser suite against it using Playwright Core and Chromium.
+Docker builds the client with Node 22 Alpine and pnpm 10.34.9. The build checks puzzle generation, session and game transitions, API responses, and leaderboard queries. It also enforces gzip budgets of 85 KiB for startup JavaScript, 100 KiB for all JavaScript and 10 KiB for CSS, including lazy chunks cached for offline play. With the preview running, use the following commands to check lint, browser behavior, and accessibility.
 
 ```sh
 docker compose --profile test build browser-test
+docker compose --profile test run --rm browser-test pnpm lint
 docker compose --profile test run --rm browser-test
+docker compose --profile test run --rm browser-test pnpm test:accessibility
 ```
 
-The GitHub Pages workflow runs on pushes to `main` and can also run manually. Select **GitHub Actions** as the repository’s Pages build source. The workflow uses the Pages base path when building assets, the manifest, and the offline service worker.
+Pull requests run the same checks against a disposable local database. The GitHub Pages workflow deploys after verification on pushes to `main` and can also run manually. Select **GitHub Actions** as the repository’s Pages build source. The workflow uses the Pages base path when building assets, the manifest, and the offline service worker.
 
 The ranked browser suite uses two Chromium profiles and a fresh local database. To keep its scores separate from the preview, run the following in PowerShell from the project root. The final command removes this test project's containers and volume.
 

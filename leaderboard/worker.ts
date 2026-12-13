@@ -1,8 +1,11 @@
 import { generatePuzzle } from '../src/puzzle.ts'
+import { historyPageSize, standingsPageSize, version } from '../src/leaderboardContract.ts'
+import type {
+  AvailableResponse, HistoryCursor, HistoryEntry, HistoryPage, HistoryQuery,
+  PublishResponse, StandingEntry, Standings, StartResponse,
+} from '../src/leaderboardContract.ts'
 
 type Body = Record<string, unknown>
-type Entry = { rank: number; name: string; elapsedMs: number; mine: number; opening: number }
-const version = 1
 const hex = /^[0-9a-f]{64}$/
 const nextBoard = `SELECT id FROM boards WHERE version=? AND publisher IS NOT ?
   AND NOT EXISTS (SELECT 1 FROM attempts WHERE player_id=? AND board=boards.id) ORDER BY id LIMIT 1`
@@ -57,17 +60,32 @@ async function playerFor(db: D1Database, hash: string, name: unknown, register: 
   return player
 }
 
-async function standings(db: D1Database, board: number, player: number | null, offset = 0) {
-  const result = await db.prepare(`WITH times AS (
-    SELECT player_id, elapsed_ms, 0 AS opening FROM attempts WHERE board=? AND elapsed_ms IS NOT NULL
-    UNION ALL SELECT player_id, elapsed_ms, 1 FROM opening_scores WHERE board=?
-  ), scores AS (
-    SELECT rank() OVER (ORDER BY elapsed_ms) AS rank, name, elapsed_ms AS elapsedMs, opening,
-      player_id AS playerId, player_id IS ? AS mine FROM times JOIN players ON players.id=player_id
-  ), numbered AS (
-    SELECT *, row_number() OVER (ORDER BY elapsedMs,playerId) AS slot, count(*) OVER () AS total FROM scores
-  ) SELECT rank,name,elapsedMs,mine,opening,total FROM numbered WHERE slot BETWEEN ? AND ? OR mine ORDER BY slot`)
-    .bind(board, board, player, offset + 1, offset + 25).all<Entry & { total: number }>()
+async function standings(db: D1Database, board: number, player: number | null, offset = 0): Promise<Standings> {
+  // Merge the standings index with the one opening time before looking up names.
+  // Only the first tie on a later page can span the boundary. It and an off-page
+  // personal score need a count of faster times. Other ranks just add the offset.
+  const result = await db.prepare(`WITH page AS (
+    SELECT player_id, elapsed_ms, 0 AS opening FROM attempts WHERE board=?1 AND elapsed_ms IS NOT NULL
+    UNION ALL SELECT player_id, elapsed_ms, 1 FROM opening_scores WHERE board=?1
+    ORDER BY elapsed_ms, player_id LIMIT ?3 OFFSET ?4
+  ), personal AS (
+    SELECT player_id, elapsed_ms, 0 AS opening FROM attempts WHERE board=?1 AND player_id=?2 AND elapsed_ms IS NOT NULL
+    UNION ALL SELECT player_id, elapsed_ms, 1 FROM opening_scores WHERE board=?1 AND player_id=?2
+  ), visible AS (
+    SELECT *, rank() OVER (ORDER BY elapsed_ms) AS pageRank FROM page
+    UNION ALL SELECT *, NULL FROM personal
+    WHERE NOT EXISTS (SELECT 1 FROM page WHERE player_id=?2 AND page.opening=personal.opening)
+  )
+  SELECT CASE
+    WHEN pageRank IS NULL OR (pageRank=1 AND ?4>0) THEN 1
+      + (SELECT count(*) FROM attempts WHERE board=?1 AND elapsed_ms<visible.elapsed_ms)
+      + (SELECT count(*) FROM opening_scores WHERE board=?1 AND elapsed_ms<visible.elapsed_ms)
+    ELSE ?4+pageRank END AS rank,
+    name, elapsed_ms AS elapsedMs, player_id IS ?2 AS mine, opening,
+    (SELECT count(*) FROM attempts WHERE board=?1 AND elapsed_ms IS NOT NULL)
+      + (SELECT count(*) FROM opening_scores WHERE board=?1) AS total
+  FROM visible JOIN players ON players.id=visible.player_id ORDER BY elapsed_ms, player_id`)
+    .bind(board, player, standingsPageSize, offset).all<StandingEntry>()
   return { board, total: result.results[0]?.total ?? 0, entries: result.results }
 }
 
@@ -76,12 +94,9 @@ const historySorts = {
   oldest: { value: '-activity', board: '-board' },
   shortest: { value: '-coalesce(elapsedMs,0)', board: 'board' },
   longest: { value: 'coalesce(elapsedMs,0)', board: 'board' },
-} as const
+} satisfies Record<HistoryQuery['sort'], { value: string; board: string }>
 
-type HistorySort = keyof typeof historySorts
-type HistoryCursor = { activity: number; board: number; elapsedMs: number | null }
-
-async function gameHistory(db: D1Database, player: number, filter: string, sort: HistorySort, cursor: HistoryCursor | null) {
+async function gameHistory(db: D1Database, player: number, filter: string, sort: HistoryQuery['sort'], cursor: HistoryCursor | null): Promise<HistoryPage> {
   const byTime = sort === 'shortest' || sort === 'longest'
   const hasTime = byTime ? 'CAST(elapsedMs IS NOT NULL AS INTEGER)' : 'CAST(1 AS INTEGER)'
   const sortOrder = historySorts[sort]
@@ -104,7 +119,7 @@ async function gameHistory(db: D1Database, player: number, filter: string, sort:
     SELECT *, ${hasTime} AS hasTime, ${sortOrder.value} AS sortValue, ${sortOrder.board} AS sortBoard FROM mine
   ), played AS (
     SELECT * FROM ordered WHERE (hasTime,sortValue,activity,sortBoard)<(?3,?4,?5,?6)
-    ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC LIMIT 11
+    ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC LIMIT ?7
   )
   SELECT played.board,played.seed,promoted,elapsedMs,activity,
     publisher.name AS publisherName, b.publisher IS NOT NULL AS hasPublisher,
@@ -115,15 +130,14 @@ async function gameHistory(db: D1Database, player: number, filter: string, sort:
       + (SELECT count(*) FROM opening_scores WHERE board=played.board AND elapsed_ms<played.elapsedMs)
     END AS rank
   FROM played JOIN boards b ON b.id=played.board LEFT JOIN players publisher ON publisher.id=b.publisher
-  ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC`).bind(player, filter, ...bound).all<HistoryCursor & {
-    seed: number; promoted: number; publisherName: string | null; hasPublisher: number; rank: number | null; total: number
-  }>()
-  const boards = results.slice(0, 10)
-  const last = boards[boards.length - 1]
-  return { boards, next: results.length > boards.length ? { activity: last.activity, board: last.board, elapsedMs: last.elapsedMs } : null }
+  ORDER BY hasTime DESC,sortValue DESC,activity DESC,sortBoard DESC`)
+    .bind(player, filter, ...bound, historyPageSize + 1).all<HistoryEntry>()
+  const boards = results.slice(0, historyPageSize)
+  const last = boards.at(-1)
+  return { boards, next: last && results.length > boards.length ? { activity: last.activity, board: last.board, elapsedMs: last.elapsedMs } : null }
 }
 
-async function start(db: D1Database, player: number, body: Body, now: number) {
+async function start(db: D1Database, player: number, body: Body, now: number): Promise<Omit<StartResponse, 'name'>> {
   const id = body.requestId
   if (typeof id !== 'string' || !hex.test(id)) throw new Problem(400, 'Invalid attempt ID.')
   await db.prepare(`INSERT OR IGNORE INTO attempts(id,player_id,started_ms,board)
@@ -142,12 +156,14 @@ function validateSolution(seed: number, { regions, queens }: Body) {
   if (!Array.isArray(queens) || queens.length !== puzzle.size || !puzzle.solution.every(cell => queens.includes(cell))) throw new Problem(400, 'The queen positions do not solve this board.')
 }
 
-async function publish(db: D1Database, player: {id: number; name: string | null}, body: Body, now: number) {
+async function publish(db: D1Database, player: {id: number; name: string | null}, body: Body, now: number): Promise<PublishResponse> {
   const { seed, opening } = body
   if (typeof seed !== 'number' || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Problem(400, 'Invalid board seed.')
   if (opening === undefined) {
-    return db.prepare(`INSERT INTO boards(version,seed,publisher,promoted_ms) VALUES (?,?,?,?)
-      ON CONFLICT(version,seed) DO UPDATE SET seed=excluded.seed RETURNING id`).bind(version, seed, player.id, now).first()
+    const board = await db.prepare(`INSERT INTO boards(version,seed,publisher,promoted_ms) VALUES (?,?,?,?)
+      ON CONFLICT(version,seed) DO UPDATE SET seed=excluded.seed RETURNING id`).bind(version, seed, player.id, now).first<{ id: number }>()
+    if (!board) throw new Error('Missing published board')
+    return board
   }
   if (!player.name) throw new Problem(422, 'Choose your leaderboard name.')
   if (!opening || typeof opening !== 'object' || Array.isArray(opening)) throw new Problem(400, 'Invalid opening time.')
@@ -165,7 +181,8 @@ async function publish(db: D1Database, player: {id: number; name: string | null}
     db.prepare(`SELECT boards.id, opening_scores.player_id IS ? AS openingPosted FROM boards
       LEFT JOIN opening_scores ON opening_scores.board=boards.id WHERE version=? AND seed=?`).bind(player.id, version, seed),
   ])
-  const board = results[2].results[0]
+  const board = results[2]?.results[0]
+  if (!board) throw new Error('Missing published board')
   return { id: board.id, openingPosted: Boolean(board.openingPosted), name: player.name }
 }
 
@@ -218,7 +235,7 @@ export default {
           cursor = { activity, board, elapsedMs }
         }
         const player = await db.prepare('SELECT id FROM players WHERE token_hash=?').bind(await tokenHash(request)).first<{ id: number }>()
-        return json(player ? await gameHistory(db, player.id, filter, order as HistorySort, cursor) : { boards: [], next: null })
+        return json(player ? await gameHistory(db, player.id, filter, order as HistoryQuery['sort'], cursor) : { boards: [], next: null })
       }
       if (request.method === 'POST' && path === '/available') {
         const hash = await tokenHash(request)
@@ -227,7 +244,7 @@ export default {
         const id = player?.id ?? -1
         // A lost start response must still be recoverable when it claimed the last board.
         const existing = typeof requestId === 'string' && await db.prepare('SELECT 1 FROM attempts WHERE id=? AND player_id=? AND elapsed_ms IS NULL').bind(requestId, id).first()
-        return json({ available: Boolean(existing || await db.prepare(nextBoard).bind(version, id, id).first()) })
+        return json({ available: Boolean(existing || await db.prepare(nextBoard).bind(version, id, id).first()) } satisfies AvailableResponse)
       }
       const boardPath = path.match(/^\/boards\/(\d+)$/)
       if (request.method === 'GET' && boardPath) {
@@ -251,7 +268,7 @@ export default {
       if (path === '/publish') return json(await publish(db, player, body, now))
       if (path === '/start') {
         if (!player.name) throw new Problem(422, 'Choose your leaderboard name.')
-        return json({ ...await start(db, player.id, body, now), name: player.name })
+        return json({ ...await start(db, player.id, body, now), name: player.name } satisfies StartResponse)
       }
       return json(await finish(db, player.id, body, now))
     } catch (error) {

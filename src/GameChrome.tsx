@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import confetti from 'canvas-confetti'
 import { Crown } from './Icons'
 import { replaySeed } from './session'
-import { appleMobile, useGameUpdate, useInstallation } from './useGamePlatform'
+import { useGameUpdate, useInstallation } from './useGamePlatform'
+import InstallSteps from './InstallSteps'
 import './game-chrome.css'
 
 type Panel = 'install' | 'settings' | 'share' | 'update'
+const WinConfetti = lazy(() => import('./WinConfetti'))
 const gameUrl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href
 const prefKey = 'queens.preferences.v1'
 const boardSideKey = 'queens.landscapeBoardSide'
@@ -73,26 +74,6 @@ export function LinkCopy({ url = gameUrl, label = 'Game link', hideUrl = false }
   return <div className="game-link-copy"><div><input ref={input} hidden={hideUrl && !manualCopy} readOnly aria-label={label} value={url} onFocus={event => event.currentTarget.select()} />
     <button type="button" onClick={copy}><ToolbarIcon name="link" />Copy link</button></div>
     <span role="status">{status}</span></div>
-}
-
-function InstallSteps({ embedded }: { embedded: boolean }) {
-  const ua = navigator.userAgent
-  const gameName = window.isSecureContext ? 'Queens' : <a href={gameUrl}>Queens</a>
-  if (appleMobile) return <ol className="install-steps">
-    <li>{embedded ? <>Use <strong>Open in Safari</strong> in this window’s menu, or copy the game link below and open it in Safari. Tap <strong>Share</strong>.</>
-      : <>Open {gameName} in Safari and tap <strong>Share</strong>.</>}</li>
-    <li>Choose <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if offered, then tap <strong>Add</strong>.</li>
-  </ol>
-  if (/Android/i.test(ua)) return <ol className="install-steps">
-    <li>{embedded ? <>Choose <strong>Open in Chrome</strong> in this window’s menu, or copy the game link below and open it in Chrome.</>
-      : <>Open {gameName} in Chrome.</>}</li>
-    <li>Tap Chrome’s <strong>⋮ menu</strong>, choose <strong>Install app</strong> or <strong>Add to Home screen</strong>, and follow the prompt.</li>
-  </ol>
-  if (!window.isSecureContext) return <p className="install-steps">To install from this preview, open <a href={gameUrl}>Queens over HTTPS</a>.</p>
-  if (/Macintosh/.test(ua) && /Version\/.*Safari\//.test(ua)) {
-    return <p className="install-steps">In Safari, choose <strong>File → Add to Dock</strong>, then select <strong>Add</strong>.</p>
-  }
-  return <p className="install-steps">Open Queens in Chrome or Edge and choose the <strong>install option</strong> in the address bar or browser menu.</p>
 }
 
 interface ChromeProps {
@@ -173,7 +154,7 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
       {panel === 'install' && <>
         <p id="install-description">Keep Queens on your home screen and play offline after your first visit.</p>
         {!nativeInstall && <>
-          <InstallSteps embedded={install.embedded} />
+          <InstallSteps embedded={install.embedded} gameUrl={gameUrl} />
           <details className="install-copy" open={install.embedded}><summary>Copy the game link</summary><LinkCopy /></details>
         </>}
         {nativeInstall && <button className="primary chrome-full" type="button" autoFocus aria-disabled={install.busy} onClick={install.request}><ToolbarIcon name="download" />{install.busy ? 'Installing…' : 'Install app'}</button>}
@@ -217,28 +198,6 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
 
 let visitPreferences: ReturnType<typeof readPreferences> | undefined
 
-// GlowWords' two side cannons, overhead shower, and final paired bursts.
-function WinConfetti() {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    if (!canvas.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const shoot = confetti.create(canvas.current, { resize: true, disableForReducedMotion: true })
-    const burst = (options: confetti.Options) => void shoot({
-      colors: ['#7254F5', '#FF4F87', '#FFB800', '#12C9A5', '#18A8F2', '#FFD585'],
-      spread: 85, ticks: 180, gravity: 1.05, scalar: 1.1, ...options,
-    })
-    burst({ particleCount: 100, angle: 60, startVelocity: 55, origin: { x: 0.04, y: 0.8 } })
-    burst({ particleCount: 100, angle: 120, startVelocity: 55, origin: { x: 0.96, y: 0.8 } })
-    const shower = window.setTimeout(() => burst({ particleCount: 100, spread: 170, startVelocity: 32, origin: { x: 0.5, y: 0.25 } }), 260)
-    const finale = window.setTimeout(() => {
-      burst({ particleCount: 65, angle: 65, startVelocity: 42, origin: { x: 0.1, y: 0.65 } })
-      burst({ particleCount: 65, angle: 115, startVelocity: 42, origin: { x: 0.9, y: 0.65 } })
-    }, 550)
-    return () => { clearTimeout(shower); clearTimeout(finale); shoot.reset() }
-  }, [])
-  return <canvas className="win-confetti" aria-hidden="true" ref={canvas} />
-}
-
 function winChime() {
   try {
     const context = new AudioContext()
@@ -275,5 +234,5 @@ export function WinCelebration({ won }: { won: boolean }) {
     const timer = window.setTimeout(() => setActive(false), 3800)
     return () => window.clearTimeout(timer)
   }, [won])
-  return active ? <WinConfetti /> : null
+  return active ? <Suspense fallback={null}><WinConfetti /></Suspense> : null
 }
