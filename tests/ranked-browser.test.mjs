@@ -423,6 +423,8 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   await shared.getByRole('row').filter({ hasText: 'Sage' }).waitFor()
   assert.deepEqual(requests, [['GET', undefined]])
   await shared.getByRole('button', { name: 'Back', exact: true }).click()
+  // The native dialog's close event clears the shared URL after the click.
+  await guest.waitForURL(url => url.hash === '')
   assert.equal(new URL(guest.url()).hash, '')
   await guest.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
   await guest.evaluate(() => { location.hash = 'leaderboard=9007199254740991' })
