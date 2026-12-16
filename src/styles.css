@@ -70,6 +70,7 @@ button.primary { background: var(--primary); border-color: #9470ac; color: #fff8
   .masthead .help-button:hover { background: #39314c; }
 }
 .game-layout {
+  --tools-height: 47px;
   display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: clamp(1.6rem, 4vw, 3.75rem);
   align-items: start; padding-block: clamp(1.5rem, 4.6vh, 3.5rem) 2rem;
 }
@@ -231,7 +232,7 @@ dialog:is(.scores-dialog, .opening-score-dialog, .history-dialog) {
 @media (hover: hover) { .cell:not([aria-disabled="true"]):hover { box-shadow: inset 0 0 0 100px #fff8e633; } }
 .board-frame.complete { box-shadow: 0 5px 0 #bb965f, 0 0 0 3px #ffd585, 0 10px 30px #ffd58524; }
 .board-tools { gap: 10px; margin-top: 10px; }
-.board-tools button { min-width: 0; flex: 1; min-height: 47px; background: #39314c; }
+.board-tools button { min-width: 0; flex: 1; min-height: var(--tools-height); background: #39314c; }
 .board-tools .hint-button { border-color: #8b719b; }
 .hint-button .icon { color: var(--honey); }
 .board-note { color: #d4c9df; justify-content: center; text-align: center; gap: .5rem; font-size: .9rem; line-height: 1.45; margin-top: 14px; min-height: 27px; }
@@ -296,14 +297,13 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
   .masthead nav { gap: 4px; }
   .masthead button { padding-inline: 9px; min-width: 38px; min-height: 38px; border-radius: 10px; }
   .masthead .help-button span { display: none; }
-  .game-layout { grid-template-columns: 1fr; gap: 21px; padding-block: 21px; }
+  .game-layout { --tools-height: 44px; grid-template-columns: 1fr; gap: 21px; padding-block: 21px; }
   .board-heading h2 { font-size: 2.3rem; }
   .board-size { font-size: .825rem; }
   .board-frame { border-radius: 15px; }
   .board-grid { border-radius: 7px; --thick: 2.5px; }
   .board-heading { margin-bottom: 13px; }
   .board-tools { gap: 8px; }
-  .board-tools button { min-height: 44px; }
   .board-note { margin-top: 10px; }
   .side-rail { margin: 0; gap: 15px; }
   .court-card, .rules-card { border-radius: 17px; }
@@ -349,8 +349,8 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
 @media (orientation: portrait) and (max-width: 739px) {
   .court-art { aspect-ratio: 2.5; background-position: center; }
 }
-/* The header spans the screen. The board gets a square against the chosen edge,
-   and progress, feedback and actions share the remaining column. */
+/* Keep the board and controls together on the selected side. Feedback can
+   grow upward in the opposite column without moving the board. */
 @media (orientation: landscape) and (height > 520px) {
   .app-shell {
     --header-height: clamp(3.5rem, 8.5dvh, 5rem);
@@ -367,28 +367,32 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
   .game-layout {
     --game-height: calc(100dvh - var(--header-height) - 1px);
     --panel-min: clamp(15.5rem, 34dvw, 26rem);
-    --board-side: min(calc(var(--game-height) - 2 * var(--block-space)), calc(100% - var(--panel-gap) - var(--panel-min)));
+    --row-gap: clamp(12px, 1.75dvh, 16px);
+    --max-board-height: calc(var(--game-height) - 2 * var(--block-space) - var(--tools-height) - var(--row-gap));
+    --board-side: min(var(--max-board-height), calc(100% - var(--panel-gap) - var(--panel-min)));
     height: var(--game-height); padding-block: var(--block-space);
-    gap: clamp(7px, 1.5dvh, 16px) var(--panel-gap);
+    gap: var(--row-gap) var(--panel-gap);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     grid-template-columns: var(--board-side) minmax(0, 1fr);
-    grid-template-areas: "board heading" "board progress" "board note" "board tools";
+    grid-template-areas: "board heading" "board progress" "board note" "tools note";
   }
   [data-board-side="right"] .game-layout {
     grid-template-columns: minmax(0, 1fr) var(--board-side);
-    grid-template-areas: "heading board" "progress board" "note board" "tools board";
+    grid-template-areas: "heading board" "progress board" "note board" "note tools";
   }
   .app-shell[data-board-side="right"]::before { transform: scaleX(-1); }
   .play-area { display: contents; }
-  .board-frame { grid-area: board; align-self: center; }
+  .board-frame { grid-area: board; align-self: end; }
   .board-heading { grid-area: heading; margin: 0; gap: 6px; }
   .board-heading h2 { font-size: clamp(1.6rem, 4.5dvh, 2.7rem); }
   .side-rail {
     grid-area: progress; align-self: stretch; align-content: start;
     grid-template-rows: auto minmax(0, auto); min-height: 0; gap: clamp(10px, 2dvh, 20px); margin: 0;
   }
-  .board-note { grid-area: note; margin: 0; justify-content: flex-start; text-align: left; }
-  .board-tools { grid-area: tools; margin: 0; }
+  .board-note { grid-area: note; align-self: end; min-height: var(--tools-height); margin: 0; justify-content: flex-start; text-align: left; }
+  /* In a vertical margin, 100% is the column width, also the square's height.
+     Split any spare height above and below the board and its buttons. */
+  .board-tools { grid-area: tools; margin: 0 0 calc((var(--max-board-height) - 100%) / 2); }
   .board-tools button { padding-inline: 4px; }
   .rules-card { overflow: auto; }
   .court-body, .rules-card { padding: var(--block-space); }

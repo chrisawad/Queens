@@ -800,7 +800,7 @@ test('landscape board position persists, keeps the same game, and leaves portrai
   await waitMark(page, queen, 'x')
 })
 
-for (const [width, height] of [[960, 600], [1024, 768], [1280, 800]]) {
+for (const [width, height] of [[740, 720], [960, 600], [1024, 768], [1280, 800]]) {
   test(`tablet landscape ${width}×${height} keeps the selected board side through reload and rotation`, async t => {
     const landscape = { width, height }
     const portrait = { width: height, height: width }
@@ -818,15 +818,24 @@ for (const [width, height] of [[960, 600], [1024, 768], [1280, 800]]) {
       assert.ok(edge >= 0 && edge <= 32, 'the frame is pinned to the selected edge')
       assert.ok(header.x <= 32 && header.x + header.width >= width - 32, 'the toolbar spans both columns')
       assert.ok(header.y + header.height <= Math.min(frame.y, card.y), 'the toolbar stays above the game')
-      const actions = await assertStatusAboveActions(page)
-      const note = await page.locator('.board-note').boundingBox()
-      for (const panel of [card, note, actions]) {
-        if (side === 'Right') assert.ok(panel.x + panel.width <= frame.x, 'controls stay left of the board')
-        else assert.ok(frame.x + frame.width <= panel.x, 'controls stay right of the board')
+      const feedback = page.locator('.board-note[role="status"]')
+      const note = await feedback.boundingBox()
+      for (const panel of [card, note]) {
+        if (side === 'Right') assert.ok(panel.x + panel.width <= frame.x, 'progress and feedback stay left of the board')
+        else assert.ok(frame.x + frame.width <= panel.x, 'progress and feedback stay right of the board')
       }
       assert.ok(frame.width + card.width >= width * .9, 'the panel fills the remaining space')
       assert.ok(Math.abs(grid.width - grid.height) < 2, 'the board remains square')
-      assert.ok(actions.y + actions.height <= height, 'the actions fit without scrolling')
+      const actions = await page.getByRole('group', { name: 'Board controls' }).boundingBox()
+      const gap = actions.y - frame.y - frame.height
+      assert.ok(gap >= 8 && gap <= 24, `actions sit directly below the board (gap ${gap}px)`)
+      assert.ok(Math.abs(actions.x - frame.x) <= 1 && Math.abs(actions.width - frame.width) <= 1,
+        'the action row aligns with both edges of the board')
+      const spaceAbove = frame.y - header.y - header.height
+      const spaceBelow = height - actions.y - actions.height
+      assert.ok(Math.abs(spaceAbove - spaceBelow) <= 3, 'board and controls are vertically centered together')
+      await screenTarget(feedback, width, height)
+      for (const name of ['Undo', 'Hint', 'Reset']) await screenTarget(button(page, name), width, height)
       for (const index of [0, 48]) await screenTarget(cell(page, index), width, height)
     }
 
@@ -853,6 +862,9 @@ for (const [width, height] of [[960, 600], [1024, 768], [1280, 800]]) {
     await page.setViewportSize(landscape)
     await assertTabletSide('Left')
     await waitMark(page, 0, 'x')
+    await button(page, 'Hint').tap()
+    await page.locator(`${cells}[data-hinted="true"]`).waitFor()
+    await assertTabletSide('Left')
   })
 }
 
