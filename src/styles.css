@@ -349,6 +349,69 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
 @media (orientation: portrait) and (max-width: 739px) {
   .court-art { aspect-ratio: 2.5; background-position: center; }
 }
+/* The header spans the screen. The board gets a square against the chosen edge,
+   and progress, feedback and actions share the remaining column. */
+@media (orientation: landscape) and (height > 520px) {
+  .app-shell {
+    --header-height: clamp(3.5rem, 8.5dvh, 5rem);
+    --edge: clamp(12px, 2dvw, 32px);
+    --panel-gap: clamp(12px, 2.5dvw, 40px);
+    --block-space: clamp(10px, 2dvh, 24px);
+  }
+  .masthead-inner, .game-layout {
+    width: auto; max-width: none;
+    margin-left: max(var(--edge), env(safe-area-inset-left));
+    margin-right: max(var(--edge), env(safe-area-inset-right));
+  }
+  .masthead-inner { min-height: var(--header-height); }
+  .game-layout {
+    --game-height: calc(100dvh - var(--header-height) - 1px);
+    --panel-min: clamp(15.5rem, 34dvw, 26rem);
+    --board-side: min(calc(var(--game-height) - 2 * var(--block-space)), calc(100% - var(--panel-gap) - var(--panel-min)));
+    height: var(--game-height); padding-block: var(--block-space);
+    gap: clamp(7px, 1.5dvh, 16px) var(--panel-gap);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: var(--board-side) minmax(0, 1fr);
+    grid-template-areas: "board heading" "board progress" "board note" "board tools";
+  }
+  [data-board-side="right"] .game-layout {
+    grid-template-columns: minmax(0, 1fr) var(--board-side);
+    grid-template-areas: "heading board" "progress board" "note board" "tools board";
+  }
+  .app-shell[data-board-side="right"]::before { transform: scaleX(-1); }
+  .play-area { display: contents; }
+  .board-frame { grid-area: board; align-self: center; }
+  .board-heading { grid-area: heading; margin: 0; gap: 6px; }
+  .board-heading h2 { font-size: clamp(1.6rem, 4.5dvh, 2.7rem); }
+  .side-rail {
+    grid-area: progress; align-self: stretch; align-content: start;
+    grid-template-rows: auto minmax(0, auto); min-height: 0; gap: clamp(10px, 2dvh, 20px); margin: 0;
+  }
+  .board-note { grid-area: note; margin: 0; justify-content: flex-start; text-align: left; }
+  .board-tools { grid-area: tools; margin: 0; }
+  .board-tools button { padding-inline: 4px; }
+  .rules-card { overflow: auto; }
+  .court-body, .rules-card { padding: var(--block-space); }
+  .crown-track { margin-top: 10px; }
+  .crown-slot { aspect-ratio: auto; height: clamp(32px, 6dvh, 64px); }
+  .rules-card .rule-list { margin-top: 12px; }
+  .rules-card li { padding-block: clamp(7px, 1.3dvh, 14px); }
+
+  @media (height < 740px) {
+    .board-size, .court-body > p { display: none; }
+    .board-heading h2 { margin: 0; }
+    .timer { margin: 0; align-self: center; }
+    .court-heading h2, .rules-card h2 { font-size: 1.25rem; }
+    .rules-card .rule-list { margin-top: 7px; }
+    .rules-card li { padding-block: 6px; gap: 8px; }
+    .rules-card .rule-list p { line-height: 1.25; font-size: .875rem; }
+  }
+  @media (height < 620px) {
+    .rules-card .rule-list strong { display: none; }
+    .rules-card .rule-icon { width: 28px; height: 28px; }
+    .rules-card .rule-list p { margin: 0; }
+  }
+}
 @media (orientation: landscape) and (min-width: 460px) and (max-height: 520px) {
   .app-shell {
     --top: max(8px, env(safe-area-inset-top));
@@ -370,7 +433,7 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
   }
   .app-shell[data-board-side="left"]::before { transform: none; }
   .game-workspace {
-    position: relative; width: min(100%, calc(var(--board-lane) + 25rem));
+    position: relative; width: 100%;
     min-height: var(--board-side); padding: clamp(2px, 1.2dvh, 7px) var(--board-lane) clamp(2px, 1.2dvh, 7px) 0;
     display: flex; flex-direction: column;
   }

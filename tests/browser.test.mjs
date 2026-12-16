@@ -800,6 +800,62 @@ test('landscape board position persists, keeps the same game, and leaves portrai
   await waitMark(page, queen, 'x')
 })
 
+for (const [width, height] of [[960, 600], [1024, 768], [1280, 800]]) {
+  test(`tablet landscape ${width}×${height} keeps the selected board side through reload and rotation`, async t => {
+    const landscape = { width, height }
+    const portrait = { width: height, height: width }
+    const { page } = await openGame(t, {
+      viewport: landscape, isMobile: true, hasTouch: true, userAgent: devices['iPad Mini'].userAgent,
+    })
+    const board = page.locator('.board-grid')
+    const court = page.getByRole('region', { name: 'Your court', exact: true })
+    async function assertTabletSide(side) {
+      const grid = await board.boundingBox()
+      const frame = await page.locator('.board-frame').boundingBox()
+      const card = await court.boundingBox()
+      const header = await page.locator('.masthead-inner').boundingBox()
+      const edge = side === 'Right' ? width - frame.x - frame.width : frame.x
+      assert.ok(edge >= 0 && edge <= 32, 'the frame is pinned to the selected edge')
+      assert.ok(header.x <= 32 && header.x + header.width >= width - 32, 'the toolbar spans both columns')
+      assert.ok(header.y + header.height <= Math.min(frame.y, card.y), 'the toolbar stays above the game')
+      const actions = await assertStatusAboveActions(page)
+      const note = await page.locator('.board-note').boundingBox()
+      for (const panel of [card, note, actions]) {
+        if (side === 'Right') assert.ok(panel.x + panel.width <= frame.x, 'controls stay left of the board')
+        else assert.ok(frame.x + frame.width <= panel.x, 'controls stay right of the board')
+      }
+      assert.ok(frame.width + card.width >= width * .9, 'the panel fills the remaining space')
+      assert.ok(Math.abs(grid.width - grid.height) < 2, 'the board remains square')
+      assert.ok(actions.y + actions.height <= height, 'the actions fit without scrolling')
+      for (const index of [0, 48]) await screenTarget(cell(page, index), width, height)
+    }
+
+    await assertTabletSide('Right')
+    await cell(page, 0).tap()
+    await waitMark(page, 0, 'x')
+    await page.setViewportSize(portrait)
+    const portraitX = (await board.boundingBox()).x
+    await page.setViewportSize(landscape)
+
+    await button(page, 'Settings').tap()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('radio', { name: 'Left', exact: true }).check()
+    await button(settings, 'Done').tap()
+    await settings.waitFor({ state: 'hidden' })
+    await assertTabletSide('Left')
+    await page.reload()
+    await ready(page)
+    await dismissInstall(page)
+    await assertTabletSide('Left')
+
+    await page.setViewportSize(portrait)
+    assert.equal((await board.boundingBox()).x, portraitX, 'the landscape preference leaves portrait unchanged')
+    await page.setViewportSize(landscape)
+    await assertTabletSide('Left')
+    await waitMark(page, 0, 'x')
+  })
+}
+
 test('offline reload restores progress, local fonts, and fresh-board generation', async t => {
   const { page, context } = await openGame(t)
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
