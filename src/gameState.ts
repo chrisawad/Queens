@@ -1,5 +1,5 @@
 import { generatePuzzle, type Puzzle } from './puzzle.ts'
-import { freshSession, hintFor, inspect, skipOpening, type GameSession, type Mark } from './session.ts'
+import { hintFor, inspect, skipOpening, type GameSession, type Mark } from './session.ts'
 import type { RankedAttempt } from './leaderboardContract.ts'
 
 // Keep the saved v1 format stable. Only one mode is active in the UI at a time.
@@ -30,8 +30,7 @@ export type GameAction =
   | { type: 'start'; game: GameSession; caughtUp?: boolean }
   | { type: 'cycle'; cell: number; elapsedMs: number }
   | { type: 'crossOut'; cells: ReadonlySet<number>; elapsedMs: number }
-  | { type: 'undo' | 'hint'; elapsedMs: number }
-  | { type: 'reset' }
+  | { type: 'undo' | 'hint' | 'reset'; elapsedMs: number }
   | { type: 'promoted'; board: number; opening: boolean; elapsedMs: number }
   | { type: 'dismissOpening'; dismissed: boolean }
   | { type: 'verified'; attempt: string }
@@ -95,16 +94,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
     case 'reset': {
       if (game.choosing || (game.ranked && game.finished)) return state
-      let next = freshSession(game.seed, game.number)
-      if (game.ranked) {
-        next.ranked = game.ranked
-        next.rankedForfeit = game.rankedForfeit ?? 'reset'
-      } else if (!replay) next = skipOpening(next, 'reset')
-      if (game.promoted) {
-        next.promoted = game.promoted
-        next.openingHandled = game.openingHandled
-      }
-      return { ...state, game: next, hint: null, position: inspect(puzzle, next.marks), queueCaughtUp: false }
+      const cleared = changeMarks(state, game.marks.map(() => 'empty'), [], action.elapsedMs)
+      return { ...cleared, queueCaughtUp: false }
     }
     case 'promoted': {
       if (replay || game.ranked || game.choosing) return state

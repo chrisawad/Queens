@@ -21,7 +21,7 @@ export function useLeaderboard(session: ReturnType<typeof useGameSession>, showS
     ? `This board is on the leaderboard. Your time wasn’t posted because ${openingSkipExplanation(game)}.`
     : ''
   const rankedScoreNotice = rankedForfeit
-    ? `Your time wasn’t posted because you ${rankedForfeit === 'hint' ? 'used a hint' : 'reset the board'}.`
+    ? `Your time wasn’t posted because ${rankedForfeit === 'hint' ? 'you used a hint' : 'the timer was restarted'}.`
     : ''
 
   // Dialogs can close and reopen while the Worker is still verifying this attempt.

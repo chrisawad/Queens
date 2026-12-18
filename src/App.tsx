@@ -40,9 +40,9 @@ export default function App() {
   const isGameStandings = !sharedBoard && !historyOpen
   const scoreNotice = results.view === 'scores' ? results.notice : undefined
 
-  function startBoard(replace: boolean) {
+  function startBoard() {
     dialogs.resetDialogs()
-    session.startBoard(replace)
+    session.startBoard()
   }
   function showHint() {
     send({ type: 'hint', elapsedMs: currentTime.current() })
@@ -55,7 +55,7 @@ export default function App() {
   function open(action: Modal) {
     const scored = !timedAttempt || game.rankedVerified
     if (action === 'new' && ((game.finished && scored) || (!game.ranked && game.marks.every(mark => mark === 'empty')))) {
-      startBoard(true)
+      startBoard()
       return
     }
     setModal(action)
@@ -64,7 +64,7 @@ export default function App() {
     const confirmed = dialog.current?.returnValue === 'confirm'
     if (dialog.current) dialog.current.returnValue = ''
     if (confirmed && !savedElsewhere()) {
-      if (modal === 'new' || modal === 'reset') startBoard(modal === 'new')
+      if (modal === 'new') startBoard()
       if (modal === 'hint') showHint()
     }
     setModal(null)
@@ -75,7 +75,7 @@ export default function App() {
       <div className="brand"><span className="brand-seal"><Crown gold /></span><h1>Queens</h1></div>
       <nav aria-label="Game controls">
         <button className="help-button" aria-label="How to play" onClick={() => open('help')}><Icon name="help" /><span>How to play</span></button>
-        <button className="primary" aria-label={isReplay ? 'Restart replay' : 'New board'} onClick={() => open(isReplay ? 'reset' : 'new')}>
+        <button className="primary" aria-label={isReplay ? 'Restart replay' : 'New board'} onClick={isReplay ? startBoard : () => open('new')}>
           <Icon name={isReplay ? 'reset' : 'plus'} /><span className="new-label">{isReplay ? 'Restart' : 'New board'}</span></button>
         <GameChrome boardSide={boardSide} onBoardSideChange={changeBoardSide}
           leaderboardFirst={leaderboardFirst} onLeaderboardFirstChange={changeLeaderboardFirst}
@@ -117,14 +117,15 @@ export default function App() {
         </div>
         <div className="board-tools" role="group" aria-label="Board controls">
           <button disabled={!game.history.length || Boolean(game.ranked && game.finished)} onClick={() => send({ type: 'undo', elapsedMs: currentTime.current() })}><Icon name="undo" />Undo</button>
-          {game.finished && isReplay ? <button onClick={() => startBoard(false)}><Icon name="reset" />Replay</button> :
+          {game.finished && isReplay ? <button onClick={startBoard}><Icon name="reset" />Replay</button> :
             game.finished ? <button disabled={autoPromote && !promotionFailed && !canShowOpening}
               aria-label={promotionFailed ? 'Retry leaderboard promotion' : canShowOpening ? undefined : 'View leaderboard scores'}
               onClick={() => promotionFailed ? void promoteBoard(game) : canShowOpening ? setOpeningDismissed(false) : dialogs.showScores()}>
               <Crown gold />{promotionFailed ? 'Retry' : canShowOpening ? 'Post time' : 'Scores'}</button> :
             <button className="hint-button" disabled={Boolean(game.choosing)} aria-haspopup={timedAttempt ? 'dialog' : undefined}
               onClick={() => timedAttempt ? open('hint') : showHint()}><Icon name="hint" />Hint</button>}
-          <button disabled={Boolean(game.ranked && game.finished) || (!game.history.length && game.marks.every(mark => mark === 'empty'))} onClick={() => open('reset')}><Icon name="reset" />Reset</button>
+          <button disabled={Boolean(game.ranked && game.finished) || (!game.history.length && game.marks.every(mark => mark === 'empty'))}
+            onClick={() => send({ type: 'reset', elapsedMs: currentTime.current() })}><Icon name="reset" />Reset</button>
         </div>
       </div>
 
@@ -177,14 +178,13 @@ export default function App() {
         <p className="keyboard-tip">Use the arrow keys to move and Enter or Space to mark a square.</p>
         <form method="dialog"><button className="primary" autoFocus>Got it</button></form>
       </> : <>
-        <span className="dialog-seal"><Icon name={modal === 'hint' ? 'hint' : modal === 'reset' ? 'reset' : 'grid'} /></span>
-        <h1 id="dialog-title">{modal === 'hint' ? 'Use a hint?' : modal === 'reset' ? 'Reset this board?' : 'Start a new board?'}</h1>
+        <span className="dialog-seal"><Icon name={modal === 'hint' ? 'hint' : 'grid'} /></span>
+        <h1 id="dialog-title">{modal === 'hint' ? 'Use a hint?' : 'Start a new board?'}</h1>
         <p id="dialog-description">{modal === 'hint' ? 'If you use a hint, your time won’t be recorded on the leaderboard for this game.' :
-          modal === 'reset' ? (timedAttempt ? 'Resetting clears your marks. Your time won’t be recorded on the leaderboard for this game.' : 'Clear your marks and restart the timer on this puzzle.') :
           (timedAttempt ? (game.finished ? 'Your score is awaiting verification. Starting a new board discards this pending result.' :
             'Leave this attempt and move on to a new board.') : 'Your current board and its marks will be replaced by a fresh puzzle.')}</p>
         <form method="dialog"><button value="cancel" autoFocus>Cancel</button>
-          <button className="primary" value="confirm">{modal === 'hint' ? 'Use hint' : modal === 'reset' ? 'Reset' : 'New board'}</button></form>
+          <button className="primary" value="confirm">{modal === 'hint' ? 'Use hint' : 'New board'}</button></form>
       </>}
     </dialog>
   </div>

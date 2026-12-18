@@ -13,6 +13,34 @@ async function placeQueens(page, game) {
   }
 }
 
+async function resetAndResume(page) {
+  await page.bringToFront()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('queens.session.v1')).elapsedMs >= 1000)
+  const before = await session(page)
+  assert.equal(before.marks[0], 'x')
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  assert.equal(await page.getByRole('dialog').count(), 0, 'Reset clears the board in one tap')
+  await page.locator('[data-index="0"][data-mark="empty"]').waitFor()
+  const cleared = await session(page)
+  assert.ok(cleared.elapsedMs >= before.elapsedMs)
+  assert.ok(cleared.marks.every(mark => mark === 'empty'))
+  assert.deepEqual(cleared.history, [])
+  assert.equal(await page.locator('[data-hinted="true"]').count(), 0)
+  await page.reload()
+  await page.getByRole('button', { name: 'Not now' }).click()
+  const timer = before.ranked && !before.rankedForfeit ? 'Leaderboard elapsed time' : 'Elapsed time'
+  await page.getByRole('timer', { name: timer, exact: true }).waitFor()
+  const resumed = await session(page)
+  assert.equal(resumed.seed, before.seed)
+  assert.deepEqual(resumed.ranked, before.ranked)
+  assert.equal(resumed.rankedForfeit, before.rankedForfeit)
+  assert.equal(resumed.standardRun, before.standardRun)
+  assert.equal(resumed.openingSkipped, before.openingSkipped)
+  assert.ok(resumed.elapsedMs >= cleared.elapsedMs)
+  assert.ok(await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled())
+  return resumed
+}
+
 async function publishEarly(page) {
   await page.getByRole('button', { name: 'Settings' }).click()
   const settings = page.getByRole('dialog', { name: 'Settings' })
@@ -105,14 +133,14 @@ test('ranked games check each new board and show who promoted it in history', as
   assert.equal(gameA.ranked.board, gameB.ranked.board)
   assert.equal(gameA.seed, gameB.seed)
   await alice.locator('[data-index="0"]').click()
-  for (const [action, title] of [['Hint', 'Use a hint?'], ['Reset', 'Reset this board?']]) {
-    const trigger = alice.getByRole('button', { name: action, exact: true })
+  const trigger = alice.getByRole('button', { name: 'Hint', exact: true })
+  const warning = alice.getByRole('dialog', { name: 'Use a hint?', exact: true })
+  for (const dismissal of ['Cancel', 'Escape']) {
     await trigger.click()
-    const warning = alice.getByRole('dialog', { name: title, exact: true })
     await warning.getByText(/Your time won’t be recorded on the leaderboard/i).waitFor()
     const cancel = warning.getByRole('button', { name: 'Cancel' })
     assert.ok(await cancel.evaluate(button => button === document.activeElement))
-    if (action === 'Hint') await cancel.click()
+    if (dismissal === 'Cancel') await cancel.click()
     else await alice.keyboard.press('Escape')
     await warning.waitFor({ state: 'hidden' })
     assert.ok(await trigger.evaluate(button => button === document.activeElement))
@@ -121,7 +149,7 @@ test('ranked games check each new board and show who promoted it in history', as
     assert.equal(active.marks[0], 'x')
     assert.equal(await alice.locator('[data-hinted="true"]').count(), 0)
   }
-  await alice.getByRole('button', { name: 'Undo', exact: true }).click()
+  await resetAndResume(alice)
   const firstScores = await solve(alice, gameA)
   assert.match(await firstScores.innerText(), /Ruby \(you\)/)
   const standingsTable = firstScores.getByRole('table', { name: 'Standings for board ' + gameA.ranked.board })
@@ -282,32 +310,24 @@ test('ranked games check each new board and show who promoted it in history', as
   await mode.getByRole('button', { name: /^Leaderboard\b/ }).waitFor()
   assert.equal(await preference.isChecked(), false)
 
-  for (const [action, button, reason] of [['Hint', 'Use hint', 'used a hint'], ['Reset', 'Reset', 'reset the board']]) {
-    const practice = await player(360, 640)
-    const game = await start(practice, 'Practice ' + action)
-    await practice.locator('[data-index="0"]').click()
-    await practice.getByRole('button', { name: action, exact: true }).click()
-    await practice.getByRole('dialog').getByRole('button', { name: button, exact: true }).click()
-    await practice.getByRole('timer', { name: 'Elapsed time', exact: true }).waitFor()
-    if (action === 'Hint') await practice.locator('[data-hinted="true"]').waitFor()
-    const forfeited = await session(practice)
-    assert.deepEqual(forfeited.ranked, game.ranked)
-    assert.equal(forfeited.rankedForfeit, action.toLowerCase())
-    assert.equal(forfeited.marks[0], action === 'Hint' ? 'x' : 'empty')
-
-    await practice.reload()
-    await practice.getByRole('button', { name: 'Not now' }).click()
-    if (action === 'Hint') await practice.getByRole('button', { name: 'Undo', exact: true }).click()
-    await placeQueens(practice, game)
-    const standings = practice.getByRole('dialog', { name: 'Leaderboard', exact: true })
-    await standings.getByText(`Your time wasn’t posted because you ${reason}.`, { exact: true }).waitFor()
-    await standings.getByRole('table').waitFor()
-    assert.equal(await standings.getByText('Practice ' + action).count(), 0)
-    assert.equal(calls.filter(call => call.page === practice && call.path === 'finish').length, 0)
-    await standings.getByRole('button', { name: 'Next board', exact: true }).click()
-    await standings.waitFor({ state: 'hidden' })
-    await chooser(practice).waitFor()
-  }
+  const practice = await player(360, 640)
+  const game = await start(practice, 'Practice Hint')
+  await practice.locator('[data-index="0"]').click()
+  await practice.getByRole('button', { name: 'Hint', exact: true }).click()
+  await practice.getByRole('dialog').getByRole('button', { name: 'Use hint', exact: true }).click()
+  await practice.locator('[data-hinted="true"]').waitFor()
+  const forfeited = await resetAndResume(practice)
+  assert.deepEqual(forfeited.ranked, game.ranked)
+  assert.equal(forfeited.rankedForfeit, 'hint')
+  await placeQueens(practice, game)
+  const standings = practice.getByRole('dialog', { name: 'Leaderboard', exact: true })
+  await standings.getByText('Your time wasn’t posted because you used a hint.', { exact: true }).waitFor()
+  await standings.getByRole('table').waitFor()
+  assert.equal(await standings.getByText('Practice Hint').count(), 0)
+  assert.equal(calls.filter(call => call.page === practice && call.path === 'finish').length, 0)
+  await standings.getByRole('button', { name: 'Next board', exact: true }).click()
+  await standings.waitFor({ state: 'hidden' })
+  await chooser(practice).waitFor()
   assert.deepEqual(errors, [])
 })
 
@@ -326,7 +346,9 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   }
   // Use a newly generated board, so the shared introductory seed is immaterial.
   await nextBoard()
-  await placeQueens(page, await session(page))
+  await page.locator('[data-index="0"]').click()
+  const resumed = await resetAndResume(page)
+  await placeQueens(page, resumed)
   const prompt = page.getByRole('dialog', { name: 'Promote this board?' })
   const scores = page.getByRole('dialog', { name: 'Leaderboard', exact: true })
   await scores.getByLabel('Public name').fill('Sage')
@@ -350,6 +372,7 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   })))
   assert.match(await scores.innerText(), /Sage \(you\)/)
   const captured = Math.round((await session(page)).elapsedMs)
+  assert.ok(captured > resumed.elapsedMs, 'the posted time includes play before and after reset')
   assert.equal(await scores.locator('.your-entry td').last().innerText(),
     Math.floor(captured / 60000) + ':' + String(Math.floor(captured / 1000) % 60).padStart(2,'0') + '.' + String(captured % 1000).padStart(3,'0'))
   const challengeButton = scores.getByRole('button', { name: 'Challenge', exact: true })
@@ -438,30 +461,23 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   await placeQueens(page, await session(page))
   await scores.getByText('Opening time', { exact: true }).waitFor()
   await scores.getByRole('button', { name: 'Close leaderboard', exact: true }).click()
-  const reasons = { hint: 'you used a hint', reset: 'you reset the board', replay: 'this was a replay',
+  const reasons = { hint: 'you used a hint', legacyReset: 'the timer was restarted', replay: 'this was a replay',
     legacy: 'this save has no record of a first run without hints' }
   for (const caseName of Object.keys(reasons)) {
     await nextBoard()
     if (caseName === 'hint') await page.getByRole('button', { name: 'Hint', exact: true }).click()
-    if (caseName === 'reset') {
-      await page.locator('[data-index="0"]').click()
-      await page.getByRole('button', { name: 'Reset', exact: true }).click()
-      await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click()
-      // Wait for the confirmed reset to take effect before reloading the save.
-      await page.locator('[data-index="0"][data-mark="empty"]').waitFor()
-    }
     const game = await session(page)
-    if (caseName === 'reset') assert.equal(game.openingSkipped, 'reset')
-    if (caseName === 'legacy') {
-      await page.evaluate(solution => {
+    if (caseName === 'legacy' || caseName === 'legacyReset') {
+      await page.evaluate(({ solution, restarted }) => {
         const key = 'queens.session.v1'
         const game = JSON.parse(localStorage.getItem(key))
         delete game.standardRun
+        if (restarted) game.openingSkipped = 'reset'
         game.marks = game.marks.map((_, cell) => solution.includes(cell) ? 'queen' : 'empty')
         game.finished = true
         game.elapsedMs = 42000
         localStorage.setItem(key, JSON.stringify(game))
-      }, generatePuzzle(game.seed).solution)
+      }, { solution: generatePuzzle(game.seed).solution, restarted: caseName === 'legacyReset' })
       await page.reload()
       const install = page.getByRole('dialog', { name: 'Install Queens' })
       await scores.or(install).first().waitFor()

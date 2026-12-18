@@ -35,19 +35,46 @@ test('a stroke stays immutable and undo leaves earlier marks intact', () => {
   assert.equal(initial.game.marks[1], 'empty')
 })
 
-test('forfeit reason survives reset, while practice stays separate from first-run scoring', () => {
-  const ranked = fixture({ ranked: attempt })
-  const hint = gameReducer(ranked, { type: 'hint', elapsedMs: 5500 })
-  const reset = gameReducer(hint, { type: 'reset' })
-  assert.equal(reset.game.rankedForfeit, 'hint')
-  assert.equal(reset.game.ranked, attempt)
-  assert.equal(ranked.game.rankedForfeit, undefined)
-  assert.equal(gameReducer(fixture({}, true), { type: 'reset' }).game.openingSkipped, undefined)
-  const opening = fixture({ promoted: 2, standardRun: 'b'.repeat(64) })
-  const restarted = gameReducer(opening, { type: 'reset' })
-  assert.equal(restarted.game.promoted, 2)
-  assert.equal(restarted.game.openingSkipped, 'reset')
-  assert.equal(restarted.game.standardRun, undefined)
+test('repeated resets clear the board and keep the live time and original attempt', () => {
+  for (const initial of [fixture({ promoted: 2, standardRun: 'b'.repeat(64) }), fixture({ ranked: attempt }), fixture({}, true)]) {
+    let state = initial
+    for (const elapsedMs of [5500.5, 12689]) {
+      for (const cell of [0, 0, 1, 1, 2]) {
+        state = gameReducer(state, { type: 'cycle', cell, elapsedMs: elapsedMs - 250 })
+      }
+      assert.ok(state.position.conflicts.size)
+      state = gameReducer(state, { type: 'reset', elapsedMs })
+      assert.deepEqual(state.game, { ...initial.game, elapsedMs })
+      assert.equal(state.puzzle, initial.puzzle)
+      assert.deepEqual(state.position, initial.position)
+      assert.equal(gameReducer(state, { type: 'undo', elapsedMs }), state)
+    }
+  }
+})
+
+test('reset removes the visible hint without restoring eligibility', () => {
+  for (const game of [{ ranked: attempt }, { standardRun: 'b'.repeat(64) }]) {
+    const marked = gameReducer(fixture(game), { type: 'cycle', cell: 0, elapsedMs: 4000 })
+    const hint = gameReducer(marked, { type: 'hint', elapsedMs: 5500 })
+    assert.ok(hint.hint)
+    const reset = gameReducer(hint, { type: 'reset', elapsedMs: 6700 })
+    assert.equal(reset.hint, null)
+    assert.equal(reset.game.standardRun, undefined)
+    assert.equal(game.ranked ? reset.game.rankedForfeit : reset.game.openingSkipped, 'hint')
+  }
+})
+
+test('clearing a solved Standard board cannot earn a second opening time', () => {
+  let state = fixture({ standardRun: 'b'.repeat(64) })
+  for (const cell of state.puzzle.solution) {
+    const mark = { type: 'cycle', cell, elapsedMs: 8000 }
+    state = gameReducer(gameReducer(state, mark), mark)
+  }
+  assert.ok(state.game.finished)
+  const reset = gameReducer(state, { type: 'reset', elapsedMs: 8000 })
+  assert.equal(reset.game.standardRun, undefined)
+  assert.equal(reset.game.openingSkipped, 'replay')
+  assert.equal(reset.game.elapsedMs, 8000)
 })
 
 test('only an eligible completed attempt accepts its own verification', () => {
@@ -62,6 +89,7 @@ test('only an eligible completed attempt accepts its own verification', () => {
   assert.equal(gameReducer(state, { ...verify, attempt: 'other' }), state)
   assert.equal(gameReducer(state, verify).game.rankedVerified, true)
   assert.equal(gameReducer(state, { type: 'undo', elapsedMs: 11000 }), state)
+  assert.equal(gameReducer(state, { type: 'reset', elapsedMs: 11000 }), state)
   const practice = { ...state, game: { ...state.game, rankedForfeit: 'hint' } }
   assert.equal(gameReducer(practice, verify), practice)
 })

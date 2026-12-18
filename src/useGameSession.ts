@@ -55,10 +55,10 @@ export function useGameSession(onRestore: () => void) {
     dispatch({ type: 'start', game: next, caughtUp: start === null })
   }, [choosing, sync])
 
-  function startBoard(replace: boolean) {
+  function startBoard() {
     if (sync()) return
-    if (!replace) {
-      dispatch({ type: 'reset' })
+    if (replay) {
+      dispatch({ type: 'start', game: freshSession(game.seed, game.number) })
       return
     }
     let seed: number

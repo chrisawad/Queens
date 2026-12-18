@@ -253,12 +253,11 @@ test('hints preserve marks, reset preserves the board, and replacing a game requ
   await waitMark(page, wrong, 'queen')
   assert.equal(await page.locator(`${cells}[data-mark="queen"]`).count(), 1)
   await button(page, 'Reset').click()
-  const reset = page.getByRole('dialog', { name: 'Reset this board?' })
-  await button(reset, 'Cancel').click()
-  await waitMark(page, wrong, 'queen')
-  await button(page, 'Reset').click()
-  await button(reset, 'Reset').click()
   await waitMark(page, wrong, 'empty')
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.equal(await suggested.count(), 0)
+  assert.ok(await button(page, 'Undo').isDisabled())
+  assert.ok(await button(page, 'Reset').isDisabled())
   assert.deepEqual(await regions(page), original)
   assert.equal(await page.locator(`${cells}[data-mark="empty"]`).count(), 49)
 
@@ -278,7 +277,7 @@ test('hints preserve marks, reset preserves the board, and replacing a game requ
   assert.equal(await page.locator(`${cells}[data-mark="empty"]`).count(), 49)
 })
 
-test('the timer advances on the second even when a move happens between ticks', async t => {
+test('the timer keeps fractional seconds through a move and reset, and a new replay starts at zero', async t => {
   const page = await browser.newPage()
   t.after(() => page.close())
   const start = new Date('2026-01-01T12:00:00Z')
@@ -292,6 +291,15 @@ test('the timer advances on the second even when a move happens between ticks', 
   assert.equal(await elapsedSeconds(page), 0)
   await page.clock.runFor(300)
   assert.equal(await elapsedSeconds(page), 1)
+  await page.clock.runFor(800)
+  await button(page, 'Reset').press('Space')
+  await waitMark(page, 0, 'empty')
+  assert.equal(await elapsedSeconds(page), 1)
+  await page.clock.runFor(200)
+  assert.equal(await elapsedSeconds(page), 2)
+  await button(page, 'Restart replay').press('Space')
+  await page.clock.runFor(100)
+  assert.equal(await elapsedSeconds(page), 0)
 })
 
 test('history cancels superseded filters and closes without waiting for a response', async t => {

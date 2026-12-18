@@ -2,6 +2,7 @@ import { generatePuzzle, type Puzzle } from './puzzle.ts'
 import type { RankedAttempt } from './leaderboardContract.ts'
 
 export type Mark = 'empty' | 'x' | 'queen'
+// Older saves may have lost eligibility when Reset also restarted the clock.
 type OpeningSkipReason = 'hint' | 'reset' | 'replay'
 
 export interface GameSession {
@@ -63,7 +64,7 @@ export function eligibleOpening(game: GameSession) {
   try { return localStorage.getItem(runKey(game.seed)) === game.standardRun } catch { return false }
 }
 
-export function skipOpening(game: GameSession, reason: OpeningSkipReason): GameSession {
+export function skipOpening(game: GameSession, reason: 'hint' | 'replay'): GameSession {
   return { ...game, standardRun: undefined, openingSkipped: game.openingSkipped ?? reason }
 }
 

@@ -94,7 +94,7 @@ export type HistoryBoard = Pick<HistoryPage['boards'][number], 'board' | 'seed'>
 export function openingSkipExplanation(game: GameSession) {
   switch (openingSkipReason(game)) {
     case 'hint': return 'you used a hint'
-    case 'reset': return 'you reset the board'
+    case 'reset': return 'the timer was restarted'
     case 'replay': return 'this was a replay'
     case 'untracked': return 'this save has no record of a first run without hints'
   }

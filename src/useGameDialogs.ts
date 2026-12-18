@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { linkedLeaderboard } from './leaderboard'
 import type { HistoryBoard } from './RankedPlay'
 
-export type Modal = 'help' | 'hint' | 'reset' | 'new'
+export type Modal = 'help' | 'hint' | 'new'
 type Results = { view: 'closed' } | { view: 'scores'; notice?: string } | { view: 'history'; board?: HistoryBoard }
 
 export function useGameDialogs() {
