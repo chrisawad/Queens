@@ -9,13 +9,15 @@
     "build": "tsc --noEmit && vite build && node scripts/build-worker.mjs && node scripts/check-bundle.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
     "lint": "eslint src leaderboard/worker.ts",
-    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs tests/gameState.test.mjs tests/leaderboard.test.mjs tests/leaderboardClient.test.mjs",
+    "test": "node --experimental-strip-types --test tests/generator.test.mjs tests/session.test.mjs tests/gameState.test.mjs tests/leaderboard.test.mjs tests/leaderboardClient.test.mjs tests/leaderboardPackage.test.mjs",
+    "test:glow-trail": "node --experimental-strip-types --test tests/glowTrail.integration.mjs",
     "test:generator": "node --experimental-strip-types --test tests/generator.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs tests/install.test.mjs",
     "test:ranked-browser": "node --experimental-strip-types --test tests/ranked-browser.test.mjs",
     "test:accessibility": "node --test tests/accessibility.test.mjs"
   },
   "dependencies": {
+    "@chrisawad/leaderboard": "link:src/leaderboard",
     "@fontsource-variable/fredoka": "5.3.0",
     "@fontsource-variable/nunito": "5.3.0",
     "canvas-confetti": "1.9.4",

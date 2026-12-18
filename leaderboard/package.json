@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": { "dev": "cf dev", "build": "cf build", "typecheck": "cf workers types && tsc --noEmit" },
+  "dependencies": {
+    "@chrisawad/leaderboard": "link:../src/leaderboard"
+  },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.0",
     "cf": "1.0.0-rc.6",

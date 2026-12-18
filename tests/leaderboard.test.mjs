@@ -1,32 +1,15 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
+import { createTestDatabase } from './testDatabase.mjs'
 import test from 'node:test'
 import worker from '../leaderboard/worker.ts'
 import { generatePuzzle } from '../src/puzzle.ts'
 
 // Run the Worker queries against a new SQLite database in each test.
 function fixture(t) {
-  const sqlite = new DatabaseSync(':memory:')
-  t.after(() => sqlite.close())
   const migrations = new URL('../leaderboard/migrations/', import.meta.url)
-  for (const file of readdirSync(migrations).sort()) sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'))
-  const env = { GAME_ORIGINS: '', DB: {
-    batch(statements) {
-      sqlite.exec('BEGIN')
-      try {
-        const results = statements.map(statement => statement.all())
-        sqlite.exec('COMMIT')
-        return results
-      } catch (error) { sqlite.exec('ROLLBACK'); throw error }
-    },
-    prepare(sql) {
-      const stmt = sqlite.prepare(sql)
-      return { bind(...args) { return {
-        first: () => stmt.get(...args), run: () => stmt.run(...args), all: () => ({ results: stmt.all(...args) }),
-      } } }
-    },
-  } }
+  const schema = readdirSync(migrations).sort().map(file => readFileSync(new URL(file, migrations), 'utf8')).join('\n')
+  const { sqlite, env } = createTestDatabase(t, schema)
   async function post(path, token, data) {
     const response = await worker.fetch(new Request('https://queens.test/' + path, {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },

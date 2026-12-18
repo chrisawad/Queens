@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffectEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { standingsPageSize } from './leaderboardContract'
+import { LeaderboardError, leaderboardLink, standingsPageSize, type HistoryPage, type Standings } from '@chrisawad/leaderboard'
 import { Crown, Icon } from './Icons'
-import { available, boardStandings, LeaderboardError, leaderboardLink, savedName, startRanked } from './leaderboard'
-import type { HistoryPage, Standings } from './leaderboard'
+import { leaderboard } from './queensLeaderboard'
 import { LinkCopy, shareLink, ToolbarIcon } from './GameChrome'
 import { openingSkipReason, randomKey } from './session'
 import type { GameSession } from './session'
+const { checkQueue, boardStandings, savedName, startRanked } = leaderboard
 const ChallengeQR = lazy(() => import('./ChallengeQR'))
 
 export function formatTime(ms: number) {
@@ -32,18 +32,12 @@ export function ModePicker({ requestId, onChoose, leaderboardFirst, onLeaderboar
     let current = true
     async function check() {
       if (!navigator.onLine) { onChoose(); return }
-      const rememberedName = savedName()
-      if (!autoStart && !rememberedName) return
       try {
-        if (autoStart && rememberedName) {
-          const start = await startRanked(requestId, rememberedName)
-          if (current) onChoose(start)
-          return
-        }
-        const hasBoard = await available(requestId)
+        const result = await checkQueue(requestId, autoStart)
         if (!current) return
-        if (!hasBoard) { onChoose(null); return }
-        if (autoStart) setEditing(true)
+        if (result.kind === 'ranked') { onChoose(result.start); return }
+        if (result.kind === 'caught_up') { onChoose(null); return }
+        if (result.kind === 'name') setEditing(true)
       } catch (cause) { if (current) setError(messageFor(cause)) }
       if (current) setChecking(false)
     }

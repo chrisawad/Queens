@@ -1,0 +1,14 @@
+{
+  "name": "@chrisawad/leaderboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.ts",
+    "./contract": "./contract.ts",
+    "./responses": "./responses.ts",
+    "./worker": "./worker.ts",
+    "./schema.sql": "./schema.sql"
+  }
+}

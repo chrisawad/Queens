@@ -10,6 +10,10 @@ overrides:
 importers:
 
   .:
+    dependencies:
+      '@chrisawad/leaderboard':
+        specifier: link:../src/leaderboard
+        version: link:../src/leaderboard
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: 2.0.0-rc.0

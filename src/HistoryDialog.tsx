@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Crown, Icon } from './Icons'
-import { leaderboardHistory } from './leaderboard'
-import type { HistoryCursor, HistoryPage, HistoryQuery } from './leaderboardContract'
+import { leaderboard } from './queensLeaderboard'
+import type { HistoryCursor, HistoryPage, HistoryQuery } from '@chrisawad/leaderboard'
 import { messageFor, scoreTime, type HistoryBoard } from './RankedPlay'
 import { generatePuzzle } from './puzzle'
 
@@ -32,7 +32,7 @@ export default function HistoryDialog({ regionColors, selectBoard, close }: {
     setLoading(true)
     setError('')
     try {
-      const page = await leaderboardHistory(options, signal, cursor)
+      const page = await leaderboard.leaderboardHistory(options, signal, cursor)
       if (signal.aborted) return
       setBoards(previous => cursor ? [...previous, ...page.boards] : page.boards)
       setNext(page.next)

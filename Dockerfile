@@ -2,6 +2,7 @@ FROM node:22-alpine AS dependencies
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
+COPY src/leaderboard/package.json ./src/leaderboard/
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS build
@@ -16,9 +17,11 @@ COPY --from=dependencies /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-ce
 WORKDIR /app/leaderboard
 RUN corepack enable
 COPY leaderboard/package.json leaderboard/pnpm-lock.yaml leaderboard/pnpm-workspace.yaml ./
+COPY src/leaderboard/package.json /app/src/leaderboard/
 RUN corepack pnpm@10.34.9 install --frozen-lockfile
 COPY leaderboard ./
-COPY src/puzzle.ts src/leaderboardContract.ts /app/src/
+COPY src/puzzle.ts src/queensRules.ts /app/src/
+COPY src/leaderboard /app/src/leaderboard
 ENV PATH="/app/leaderboard/node_modules/.bin:${PATH}"
 ENV QUEENS_D1_ID=00000000-0000-4000-8000-000000000001
 RUN cf workers types && tsc --noEmit && cf build

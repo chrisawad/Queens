@@ -1,15 +1,20 @@
-// The browser and the Worker must agree on the generator version and page boundaries.
-export const version = 1
+// The numeric leaderboard board ID is separate from each game's puzzle identifier.
+export type BoardSeed = string | number
+export type BoardRules<Seed extends BoardSeed> = {
+  version: number
+  isSeed: (value: unknown) => value is Seed
+}
+
 export const standingsPageSize = 25
 export const historyPageSize = 10
 
 export type RankedAttempt = { id: string; board: number; version: number; localStart: number }
-export type StartResponse = Omit<RankedAttempt, 'localStart'> & { seed: number; elapsedMs: number; name: string }
+export type StartResponse<Seed extends BoardSeed = number> =
+  Omit<RankedAttempt, 'localStart'> & { seed: Seed; elapsedMs: number; name: string }
 export type AvailableResponse = { available: boolean }
-export type OpeningSolve = {
+export type OpeningSolve<Proof extends object> = {
   elapsedMs: number
-  regions: readonly number[]
-  queens: readonly number[]
+  proof: Proof
   firstRun: true
   hintsUsed: false
 }
@@ -30,12 +35,12 @@ export type HistoryQuery = {
   sort: 'newest' | 'oldest' | 'shortest' | 'longest'
 }
 export type HistoryCursor = { activity: number; board: number; elapsedMs: number | null }
-export type HistoryEntry = HistoryCursor & {
-  seed: number
+export type HistoryEntry<Seed extends BoardSeed = number> = HistoryCursor & {
+  seed: Seed
   promoted: number
   publisherName: string | null
   hasPublisher: number
   rank: number | null
   total: number
 }
-export type HistoryPage = { boards: HistoryEntry[]; next: HistoryCursor | null }
+export type HistoryPage<Seed extends BoardSeed = number> = { boards: HistoryEntry<Seed>[]; next: HistoryCursor | null }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { linkedLeaderboard } from './leaderboard'
+import { linkedLeaderboard } from '@chrisawad/leaderboard'
 import type { HistoryBoard } from './RankedPlay'
 
 export type Modal = 'help' | 'hint' | 'new'

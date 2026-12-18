@@ -1,7 +1,7 @@
 import {
-  historyPageSize, standingsPageSize, version, type AvailableResponse, type HistoryCursor, type HistoryEntry,
+  historyPageSize, standingsPageSize, type BoardRules, type BoardSeed, type AvailableResponse, type HistoryCursor, type HistoryEntry,
   type HistoryPage, type PublishResponse, type Standings, type StartResponse,
-} from './leaderboardContract.ts'
+} from './contract.ts'
 
 // Validate data at the network boundary before using it in a save, a timer, or a date formatter.
 function record(value: unknown): value is Record<string, unknown> {
@@ -11,7 +11,6 @@ function natural(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 const positive = (value: unknown): value is number => natural(value) && value > 0
-const seed = (value: unknown) => natural(value) && value <= 0xffffffff
 const flag = (value: unknown) => value === 0 || value === 1
 const name = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 24
 
@@ -25,9 +24,10 @@ export function isPublished(data: unknown): data is PublishResponse {
     && (data.name === undefined || name(data.name))
 }
 
-export const isRankedStart = (requestId: string) => (data: unknown): data is StartResponse =>
+export const isRankedStart = <Seed extends BoardSeed>({ version, isSeed }: BoardRules<Seed>, requestId: string) =>
+  (data: unknown): data is StartResponse<Seed> =>
   record(data) && data.id === requestId && data.version === version && positive(data.board)
-  && seed(data.seed) && natural(data.elapsedMs) && name(data.name)
+  && isSeed(data.seed) && natural(data.elapsedMs) && name(data.name)
 
 export const isStandings = (board: number) => (data: unknown): data is Standings => {
   if (!record(data) || data.board !== board || !natural(data.total) || !Array.isArray(data.entries)) return false
@@ -41,12 +41,12 @@ function cursor(data: unknown): data is HistoryCursor & Record<string, unknown> 
   return record(data) && positive(data.board) && natural(data.activity) && data.activity <= 8.64e15
     && (data.elapsedMs === null || positive(data.elapsedMs))
 }
-function historyEntry(data: unknown): data is HistoryEntry {
-  return record(data) && cursor(data) && seed(data.seed) && flag(data.promoted) && flag(data.hasPublisher)
+function historyEntry<Seed extends BoardSeed>(rules: BoardRules<Seed>, data: unknown): data is HistoryEntry<Seed> {
+  return record(data) && cursor(data) && rules.isSeed(data.seed) && flag(data.promoted) && flag(data.hasPublisher)
     && (data.publisherName === null || name(data.publisherName)) && natural(data.total)
     && (data.elapsedMs === null ? data.rank === null : positive(data.rank) && data.rank <= data.total)
 }
-export function isHistory(data: unknown): data is HistoryPage {
+export const isHistory = <Seed extends BoardSeed>(rules: BoardRules<Seed>) => (data: unknown): data is HistoryPage<Seed> => {
   return record(data) && Array.isArray(data.boards) && data.boards.length <= historyPageSize
-    && data.boards.every(historyEntry) && (data.next === null || cursor(data.next))
+    && data.boards.every((entry: unknown) => historyEntry(rules, entry)) && (data.next === null || cursor(data.next))
 }

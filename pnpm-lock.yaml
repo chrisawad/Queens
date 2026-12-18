@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@chrisawad/leaderboard':
+        specifier: link:src/leaderboard
+        version: link:src/leaderboard
       '@fontsource-variable/fredoka':
         specifier: 5.3.0
         version: 5.3.0

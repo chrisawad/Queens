@@ -42,6 +42,12 @@ Check **Always play leaderboard games first** in the chooser or **Play leaderboa
 
 The browser stores a random 256-bit credential in IndexedDB. The Worker looks up its SHA-256 digest and associates attempts with an internal player ID. Public results contain nicknames, times and ranks. Each browser profile has a separate identity. Clearing site data starts a new identity.
 
+### Shared leaderboard package
+
+Queens uses [@chrisawad/leaderboard](src/leaderboard/README.md) in both the game and its Worker. The package guide explains how another game can pin the source, supply its own puzzle rules, and keep its scores separate. The default suite tests the shared API without a second checkout.
+
+To verify compatibility with Glow Trail, set `GLOW_TRAIL_DIR` to its checkout and run `pnpm run test:glow-trail`. This optional test uses the real Glow Trail engine and an in-memory database. It exercises fixed and generated puzzles, invalid paths, rankings and paginated history.
+
 ### Local Worker and database
 
 The Docker preview runs the Cloudflare Worker with `cf dev` and applies SQL migrations to a local D1 simulation. The Compose `scores` volume keeps the local rankings between restarts. The game calls the Worker through the preview’s same-origin `/api/leaderboard/` route.

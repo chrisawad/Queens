@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { eligibleOpening, inspect, savedElsewhere, type GameSession } from './session'
-import { promote, savedName, submit } from './leaderboard'
+import { eligibleOpening, inspect, savedElsewhere, scoring, type GameSession } from './session'
+import { leaderboard } from './queensLeaderboard'
 import { messageFor, openingSkipExplanation } from './RankedPlay'
-import type { Standings } from './leaderboardContract'
+import type { Standings } from '@chrisawad/leaderboard'
 import type { useGameSession } from './useGameSession'
 
 export function useLeaderboard(session: ReturnType<typeof useGameSession>, showScores: (notice?: string) => void) {
@@ -11,11 +11,8 @@ export function useLeaderboard(session: ReturnType<typeof useGameSession>, showS
   const [promoting, setPromoting] = useState(false)
   const promotionPending = useRef(false)
   const { ranked, rankedForfeit } = game
-  const timedAttempt = rankedForfeit ? undefined : ranked
-  const canPostOpening = eligibleOpening(game)
-  const openingName = canPostOpening && !game.dismissedPromotion ? savedName() : ''
-  const canShowOpening = canPostOpening && Boolean(game.promoted || openingName)
-  const autoPromote = game.finished && !isReplay && !ranked && !game.promoted
+  const { timedAttempt, canPostOpening, openingName, canShowOpening, autoPromote } =
+    scoring.scoreStatus(game, isReplay, leaderboard.savedName)
   const promotionFailed = autoPromote && Boolean(promotion) && !canShowOpening
   const standardScoreNotice = !ranked && game.finished && game.promoted && !game.openingHandled && !canPostOpening
     ? `This board is on the leaderboard. Your time wasn’t posted because ${openingSkipExplanation(game)}.`
@@ -30,7 +27,7 @@ export function useLeaderboard(session: ReturnType<typeof useGameSession>, showS
     if (!timedAttempt || !game.finished) throw new Error('There is no pending score.')
     const { id } = timedAttempt
     if (pending.current?.id === id) return pending.current.request
-    const request = submit(timedAttempt, game.seed, puzzle.regions, session.position.queens, game.elapsedMs)
+    const request = leaderboard.submit(timedAttempt, game.seed, { regions: puzzle.regions, queens: session.position.queens }, game.elapsedMs)
       .then(scores => {
         if (currentGame.current.ranked?.id === id) send({ type: 'verified', attempt: id })
         return scores
@@ -50,11 +47,10 @@ export function useLeaderboard(session: ReturnType<typeof useGameSession>, showS
     setPromoting(true)
     setPromotion('')
     try {
-      const opening = name && eligibleOpening(session) ? {
-        elapsedMs: Math.max(1, Math.round(session.elapsedMs)), regions: puzzle.regions,
-        queens: inspect(puzzle, session.marks).queens, firstRun: true as const, hintsUsed: false as const,
-      } : undefined
-      const result = await promote(session.seed, opening, opening ? name : undefined)
+      const opening = name ? scoring.openingSolve(session, () => ({
+        regions: puzzle.regions, queens: inspect(puzzle, session.marks).queens,
+      })) : undefined
+      const result = await leaderboard.promote(session.seed, opening, opening ? name : undefined)
       const current = currentGame.current
       if (!sameBoard(current) || savedElsewhere()) return
       send({ type: 'promoted', board: result.id, opening: !!opening, elapsedMs: currentTime.current() })

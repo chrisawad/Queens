@@ -1,20 +1,6 @@
 import { generatePuzzle, type Puzzle } from './puzzle.ts'
-import { hintFor, inspect, skipOpening, type GameSession, type Mark } from './session.ts'
-import type { RankedAttempt } from './leaderboardContract.ts'
-
-// Keep the saved v1 format stable. Only one mode is active in the UI at a time.
-export type GameMode =
-  | { kind: 'choosing'; requestId: string }
-  | { kind: 'standard' }
-  | { kind: 'ranked'; attempt: RankedAttempt; forfeit?: 'hint' | 'reset' }
-  | { kind: 'replay' }
-
-export function modeFor(game: GameSession, replay: boolean): GameMode {
-  if (replay) return { kind: 'replay' }
-  if (game.choosing) return { kind: 'choosing', requestId: game.choosing }
-  if (game.ranked) return { kind: 'ranked', attempt: game.ranked, forfeit: game.rankedForfeit }
-  return { kind: 'standard' }
-}
+import { hintFor, inspect, type GameSession, type Mark } from './session.ts'
+import { applyLeaderboardAction, skipOpening, usedHint, type LeaderboardAction } from '@chrisawad/leaderboard'
 
 export type GameState = {
   game: GameSession
@@ -31,9 +17,7 @@ export type GameAction =
   | { type: 'cycle'; cell: number; elapsedMs: number }
   | { type: 'crossOut'; cells: ReadonlySet<number>; elapsedMs: number }
   | { type: 'undo' | 'hint' | 'reset'; elapsedMs: number }
-  | { type: 'promoted'; board: number; opening: boolean; elapsedMs: number }
-  | { type: 'dismissOpening'; dismissed: boolean }
-  | { type: 'verified'; attempt: string }
+  | LeaderboardAction
 
 const cycleMark: Record<Mark, Mark> = { empty: 'x', x: 'queen', queen: 'empty' }
 
@@ -89,27 +73,18 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const hint = hintFor(puzzle, game.marks)
       if (!hint) return state
       const next = { ...game, elapsedMs: action.elapsedMs }
-      if (game.ranked) next.rankedForfeit ??= 'hint'
-      return { ...state, hint, game: replay || game.ranked ? next : skipOpening(next, 'hint') }
+      return { ...state, hint, game: usedHint(next, replay) }
     }
     case 'reset': {
       if (game.choosing || (game.ranked && game.finished)) return state
       const cleared = changeMarks(state, game.marks.map(() => 'empty'), [], action.elapsedMs)
       return { ...cleared, queueCaughtUp: false }
     }
-    case 'promoted': {
-      if (replay || game.ranked || game.choosing) return state
-      const next = { ...game, promoted: action.board, elapsedMs: game.finished ? game.elapsedMs : action.elapsedMs }
-      if (action.opening) {
-        next.openingHandled = true
-        next.dismissedPromotion = true
-      }
-      return { ...state, game: next }
-    }
+    case 'promoted':
     case 'dismissOpening':
-      return { ...state, game: { ...game, dismissedPromotion: action.dismissed } }
-    case 'verified':
-      if (game.ranked?.id !== action.attempt || !game.finished || game.rankedForfeit) return state
-      return { ...state, game: { ...game, rankedVerified: true } }
+    case 'verified': {
+      const next = applyLeaderboardAction(game, action, replay)
+      return next === game ? state : { ...state, game: next }
+    }
   }
 }

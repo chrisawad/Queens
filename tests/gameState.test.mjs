@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { gameReducer, modeFor } from '../src/gameState.ts'
+import { modeFor } from '@chrisawad/leaderboard'
+import { gameReducer } from '../src/gameState.ts'
 import { generatePuzzle } from '../src/puzzle.ts'
 import { freshSession, inspect } from '../src/session.ts'
 

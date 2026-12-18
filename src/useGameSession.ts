@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
-import { gameReducer, modeFor, type GameAction, type GameState } from './gameState'
-import type { RankedAttempt } from './leaderboardContract'
+import { gameReducer, type GameAction, type GameState } from './gameState'
+import { modeFor, type RankedAttempt } from '@chrisawad/leaderboard'
 import { freshSession, nextSeed, randomKey, replaySeed, restoreSession, savedElsewhere, saveSession, startStandard } from './session'
 
 function initialState(): GameState {
