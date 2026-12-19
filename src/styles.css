@@ -130,7 +130,6 @@ dialog:is(.scores-dialog, .opening-score-dialog, .history-dialog) {
 .rank { color: var(--honey); font-weight: 850; }
 .personal-time { color: var(--personal-time); font-weight: 850; font-variant-numeric: tabular-nums; }
 .scores-dialog .score-notice { margin-block: .75rem; }
-.scores-dialog .your-rank { color: var(--cream); font-weight: 650; }
 .scores-dialog table {
   width: 100%; margin-block-start: 1rem; border-spacing: 0; background: var(--inset);
   border: 1px solid var(--divider); border-radius: .85rem; overflow: hidden;

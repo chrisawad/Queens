@@ -5,6 +5,17 @@ import { chromium } from 'playwright-core'
 import { generatePuzzle } from '../src/puzzle.ts'
 
 const session = page => page.evaluate(() => JSON.parse(localStorage.getItem('queens.session.v1')))
+
+async function checkPersonalScore(dialog, total) {
+  const row = dialog.locator('tr.your-entry')
+  await row.waitFor()
+  assert.equal(await dialog.locator('tbody tr').count(), total)
+  assert.match(await row.locator('.rank').innerText(), total === 1 ? /^#1$/ : /^#[12]$/)
+  assert.match(await row.locator('th').innerText(), /\(you\)/)
+  assert.match(await row.locator('.personal-time').innerText(), /^\d+:\d{2}\.\d{3}$/)
+  assert.doesNotMatch(await dialog.innerText(), /You placed/)
+}
+
 async function placeQueens(page, game) {
   for (const cell of generatePuzzle(game.seed).solution) {
     const square = page.locator('[data-index="' + cell + '"]')
@@ -221,7 +232,7 @@ test('ranked games check each new board and show who promoted it in history', as
   await opening.getByText('Opening time', { exact: true }).waitFor()
   assert.equal(await alice.getByRole('dialog', { name: 'Promote this board?' }).count(), 0)
   assert.equal(promotionCalls(), beforeOpening + 1)
-  assert.match(await alice.locator('.your-rank').innerText(), /#1 of 1/)
+  await checkPersonalScore(opening, 1)
   const firstPromoted = (await session(alice)).promoted
   await opening.getByRole('button', { name: 'Next board', exact: true }).click()
   await alice.getByText(/Ranked queue caught up/).waitFor()
@@ -237,7 +248,7 @@ test('ranked games check each new board and show who promoted it in history', as
   assert.equal(next.ranked.board, firstPromoted)
   const rankedScores = await solve(bob, next)
   assert.match(await rankedScores.innerText(), /Opening time/)
-  assert.match(await rankedScores.locator('.your-rank').innerText(), /of 2/)
+  await checkPersonalScore(rankedScores, 2)
   await rankedScores.getByRole('button', { name: 'Close leaderboard', exact: true }).click()
   await bob.getByRole('navigation', { name: 'Game controls' }).getByRole('button', { name: 'Leaderboard history' }).click()
   const bobHistory = bob.getByRole('dialog', { name: 'Leaderboard history' })
@@ -262,7 +273,7 @@ test('ranked games check each new board and show who promoted it in history', as
   const updated = alice.getByRole('dialog', { name: 'Leaderboard', exact: true })
   const closeLeaderboard = updated.getByRole('button', { name: 'Close leaderboard', exact: true })
   await updated.getByRole('heading', { name: 'Leaderboard', exact: true }).waitFor()
-  assert.match(await updated.locator('.your-rank').innerText(), /of 2/)
+  await checkPersonalScore(updated, 2)
   assert.match(await updated.innerText(), /Violet/)
   const scoresBeforeReplay = await updated.locator('table').innerText()
   const activeGame = await session(alice)

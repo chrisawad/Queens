@@ -213,7 +213,6 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
     // A native close request or the arrow still needs to leave the Challenge entry.
     if (window.history.state?.queensChallenge === challengeEntry) window.history.back()
   }
-  const mine = scores?.entries.find(row => row.mine)
   return <><dialog className="scores-dialog" ref={dialog} aria-labelledby="scores-title" onClose={event => {
     const nextBoard = event.currentTarget.returnValue === 'next-board'
     event.currentTarget.returnValue = ''
@@ -229,7 +228,6 @@ export function ScoreDialog({ board, personal, verify, close, showHistory, notic
     {notice && <p className="score-notice">{notice}</p>}
     {error ? <><p role="alert">{error.message}</p>{!error.missing && <button onClick={() => setRetry(n => n + 1)}>Try again</button>}</> :
       !scores ? <p role="status">{verify ? 'Verifying your solve…' : 'Loading standings…'}</p> : <>
-        {mine && <p className="your-rank">You placed <strong className="rank">#{mine.rank}</strong> of {scores.total} in <strong className="personal-time">{scoreTime(mine.elapsedMs)}</strong>.</p>}
         {scores.entries.length ? <table>
           <caption>Standings for board {board}</caption>
           <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Time</th></tr></thead>
