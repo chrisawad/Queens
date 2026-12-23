@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Crown, Icon } from './Icons'
 import { checkpointSession, type GameSession } from './session'
 import { formatTime } from './RankedPlay'
@@ -10,7 +10,8 @@ export function GameClock({ game, paused, currentTime }: {
   const [display, setDisplay] = useState(game.elapsedMs)
   const lastPosition = useRef({ game, elapsedMs: game.elapsedMs })
   const ranked = game.rankedForfeit ? undefined : game.ranked
-  useEffect(() => {
+  // A replay can restart on the same seed. Reset the visible clock before its first paint.
+  useLayoutEffect(() => {
     let bank = lastPosition.current.game === game ? lastPosition.current.elapsedMs : game.elapsedMs
     let started: number | null = null
     let timer: number | undefined
