@@ -97,10 +97,18 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
   const update = useGameUpdate(beforeUpdate)
   const [preferences, setPreferences] = useState(readPreferences)
   const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const offeredUpdate = useRef<ServiceWorker | null>(null)
   const nativeInstall = install.canInstall || install.busy
   useEffect(() => {
-    if (panel && dialog.current && !dialog.current.open) dialog.current.showModal()
+    const current = dialog.current
+    if (!panel || !current) return
+    if (!current.open) current.showModal()
+    else if (panel === 'install' && !current.contains(document.activeElement)) {
+      // Switching panels removes the focused Install button without reopening the dialog.
+      current.scrollTop = 0
+      heading.current?.focus({ preventScroll: true })
+    }
   }, [panel])
   useEffect(() => {
     if (panel === 'install' && install.installed) dialog.current?.close()
@@ -142,7 +150,7 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
     {panel && <dialog className="game-chrome-dialog" ref={dialog} aria-labelledby="chrome-title" aria-describedby={panel === 'install' ? 'install-description' : undefined} onClose={() => setPanel(null)}
       onCancel={event => { if (update.busy && panel === 'update') event.preventDefault() }}>
       <span className="chrome-emblem">{panel === 'install' ? <Crown gold /> : <ToolbarIcon name={panel === 'update' ? 'download' : panel} />}</span>
-      <h2 id="chrome-title">{panelTitles[panel]}</h2>
+      <h2 id="chrome-title" ref={heading} tabIndex={panel === 'install' ? -1 : undefined}>{panelTitles[panel]}</h2>
       {panel === 'install' && <>
         <p id="install-description">Keep Queens on your home screen and play offline after your first visit.</p>
         {!nativeInstall && <>
