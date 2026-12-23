@@ -43,7 +43,6 @@ function inQueensWindow() {
 export function useInstallation() {
   const [installed, setInstalled] = useState(inQueensWindow)
   const [checked, setChecked] = useState(false)
-  const [visit, setVisit] = useState(0)
   const [prompt, setPrompt] = useState<InstallEvent | null>(null)
   const [busy, setBusy] = useState(false)
   const [apiFailed, setApiFailed] = useState(false)
@@ -99,7 +98,6 @@ export function useInstallation() {
       setInstalled(inQueensWindow())
       setMessage('')
       setChecked(false)
-      setVisit(previous => previous + 1)
       window.clearTimeout(helpTimer)
       helpTimer = window.setTimeout(allowHelp, installCheckGraceMs)
       void check()
@@ -150,7 +148,7 @@ export function useInstallation() {
       }
     } finally { setBusy(false) }
   }
-  return { installed, checked, visit, embedded: embeddedLaunch(), canInstall, busy, message, request, clearMessage: () => setMessage('') }
+  return { installed, checked, embedded: embeddedLaunch(), canInstall, busy, message, request, clearMessage: () => setMessage('') }
 }
 
 export function useGameUpdate(beforeUpdate: () => void) {

@@ -45,6 +45,7 @@ test('accessible chooser, board, settings, and leaderboard dialogs', async t => 
 
   await page.goto(base)
   const install = page.getByRole('dialog', { name: 'Install Queens' })
+  await page.getByRole('button', { name: 'Install Queens', exact: true }).click()
   await install.waitFor()
   await scan(page, 'install')
   await install.getByRole('button', { name: 'Not now' }).click()

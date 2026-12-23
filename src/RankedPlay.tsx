@@ -15,7 +15,8 @@ export function formatTime(ms: number) {
 export const messageFor = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
 
 type RankedStart = Awaited<ReturnType<typeof startRanked>>
-export function ModePicker({ requestId, onChoose, leaderboardFirst, onLeaderboardFirstChange }: {
+export function ModePicker({ requestId, onChoose, leaderboardFirst, onLeaderboardFirstChange, onInstall }: {
+  onInstall?: () => void
   requestId: string; onChoose: (start?: RankedStart) => void
   leaderboardFirst: boolean; onLeaderboardFirstChange: (enabled: boolean) => void
 }) {
@@ -56,8 +57,15 @@ export function ModePicker({ requestId, onChoose, leaderboardFirst, onLeaderboar
   }
   const startingAutomatically = autoStart && checking
   return <section className="mode-picker" aria-labelledby="mode-heading">
-    <div className="mode-content"><span className="mode-seal"><Crown gold /></span>
-      <h2 id="mode-heading">{startingAutomatically ? 'Leaderboard' : editing ? 'Your leaderboard name' : 'Choose your game'}</h2>
+    <div className="mode-content">
+      <div className="mode-title">
+        <span className="mode-seal"><Crown gold /></span>
+        {onInstall && !editing && !startingAutomatically &&
+          <button type="button" className="mode-install" aria-label="Install Queens" aria-haspopup="dialog" onClick={onInstall}>
+            <ToolbarIcon name="download" />Install
+          </button>}
+        <h2 id="mode-heading">{startingAutomatically ? 'Leaderboard' : editing ? 'Your leaderboard name' : 'Choose your game'}</h2>
+      </div>
       {startingAutomatically ? <p role="status">Looking for your next leaderboard board…</p> :
         editing ? <form onSubmit={event => { event.preventDefault(); void begin() }}>
         <label htmlFor="player-name">Public name</label>

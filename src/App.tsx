@@ -1,13 +1,14 @@
 import { lazy, Suspense, type CSSProperties } from 'react'
 import { Crown, Icon } from './Icons'
 import { GameChrome, WinCelebration } from './GameChrome'
-import { GameBoard, colors, regionColors } from './GameBoard'
+import { GameBoard, colors, regionColors, regionKey } from './GameBoard'
 import { GameClock } from './GameClock'
 import { checkpointSession, savedElsewhere } from './session'
 import { ModePicker, OpeningScoreDialog, ScoreDialog } from './RankedPlay'
 import { useGameSession } from './useGameSession'
 import { useLeaderboard } from './useLeaderboard'
 import { useGameDialogs, type Modal } from './useGameDialogs'
+import { useInstallation } from './useGamePlatform'
 import { useGamePreferences } from './useGamePreferences'
 
 const HistoryDialog = lazy(() => import('./HistoryDialog'))
@@ -29,7 +30,12 @@ export default function App() {
   const { modal, setModal, dialog, sharedBoard, historyOpen, historyBoard, results, chromeOpen, paused } = dialogs
   const session = useGameSession(dialogs.resetDialogs)
   const { game, puzzle, position, hint, mode, replay: isReplay, queueCaughtUp, chooseMode, send, currentTime } = session
-  const { boardSide, leaderboardFirst, changeBoardSide, changeLeaderboardFirst } = useGamePreferences()
+  const { boardSide, leaderboardFirst, changeBoardSide, changeLeaderboardFirst, regionLetters, changeRegionLetters } = useGamePreferences()
+  const install = useInstallation()
+  function openInstall() {
+    install.clearMessage()
+    dialogs.setPanel('install')
+  }
   const { timedAttempt, canShowOpening, autoPromote, promotionFailed, promoting, promotion,
     promoteBoard, setOpeningDismissed, verifyScore, notice } = useLeaderboard(session, dialogs.showScores)
   const ranked = mode.kind === 'ranked' ? mode.attempt : undefined
@@ -79,7 +85,8 @@ export default function App() {
           <Icon name={isReplay ? 'reset' : 'plus'} /><span className="new-label">{isReplay ? 'Restart' : 'New board'}</span></button>
         <GameChrome boardSide={boardSide} onBoardSideChange={changeBoardSide}
           leaderboardFirst={leaderboardFirst} onLeaderboardFirstChange={changeLeaderboardFirst}
-          beforeUpdate={() => checkpointSession(game, currentTime.current())} onDialogChange={dialogs.setChromeOpen}
+          beforeUpdate={() => checkpointSession(game, currentTime.current())} panel={dialogs.panel} setPanel={dialogs.setPanel}
+          install={install} openInstall={openInstall} regionLetters={regionLetters} onRegionLettersChange={changeRegionLetters}
           onLeaderboardHistory={() => dialogs.openHistory()}
           boardAction={!isReplay && !game.choosing && !game.ranked && !game.finished && (
             game.promoted ? <p role="status">Board added to the leaderboard.</p> : <>
@@ -99,13 +106,14 @@ export default function App() {
           <GameClock game={game} paused={paused} currentTime={currentTime} />
         </div>
         <div className={'board-frame' + (position.won ? ' complete' : '')}>
-          <GameBoard key={game.number + ':' + game.seed} puzzle={puzzle} marks={game.marks}
+          <GameBoard key={game.number + ':' + game.seed} puzzle={puzzle} showLetters={regionLetters} marks={game.marks}
             conflicts={position.conflicts} hintedCell={hint?.cell} finished={game.finished}
             choosing={!!choosing} disabled={!!modal || chromeOpen}
             label={isReplay ? 'Practice replay' : 'Board ' + boardNumber}
             onCycle={cell => send({ type: 'cycle', cell, elapsedMs: currentTime.current() })}
             onCrossOut={cells => send({ type: 'crossOut', cells, elapsedMs: currentTime.current() })} />
           {choosing && !sharedBoard && <ModePicker key={choosing} requestId={choosing} onChoose={chooseMode}
+            onInstall={install.checked && !install.installed ? openInstall : undefined}
             leaderboardFirst={leaderboardFirst} onLeaderboardFirstChange={changeLeaderboardFirst} />}
         </div>
         <div className={'board-note' + (hint ? ' hint-note' : position.reason ? ' conflict-note' : '')} role={promotionFailed ? 'alert' : 'status'}>
@@ -113,7 +121,8 @@ export default function App() {
             promotionFailed ? <span>{promotion}</span> :
             position.won ? <><Icon name="check" /><span>All seven queens are in place.</span></> :
             queueCaughtUp && !game.history.length ? <span>Ranked queue caught up. Playing Standard.</span> :
-            <><Icon name="tap" /><span>Tap or drag for <b>×</b>, tap twice for <span className="tap-crown"><Crown />.</span></span></>}
+            <><span className="note-step"><b aria-hidden="true">×</b> Tap or drag to mark</span>
+              <span className="note-step"><Crown /> Tap twice for a queen</span></>}
         </div>
         <div className="board-tools" role="group" aria-label="Board controls">
           <button disabled={!game.history.length || Boolean(game.ranked && game.finished)} onClick={() => send({ type: 'undo', elapsedMs: currentTime.current() })}><Icon name="undo" />Undo</button>
@@ -140,7 +149,8 @@ export default function App() {
               {colors.map(([name, color], i) => {
                 const occupied = position.queens.filter(cell => puzzle.regions[cell] === i)
                 return <span key={name} className={'crown-slot' + (occupied.length ? ' occupied' : '')}
-                  style={{ '--region': color } as CSSProperties} role="img" aria-label={name + ' region: ' + occupied.length + ' queens'}>
+                  style={{ '--region': color } as CSSProperties} role="img" aria-label={name + ' region ' + regionKey(i) + ': ' + occupied.length + (occupied.length === 1 ? ' queen' : ' queens')}>
+                  {regionLetters && <span className="slot-key" aria-hidden="true">{regionKey(i)}</span>}
                   <Crown outline={!occupied.length} /></span>
               })}
             </div>

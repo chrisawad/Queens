@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { linkedLeaderboard } from '@chrisawad/leaderboard'
+import type { Panel } from './GameChrome'
 import type { HistoryBoard } from './RankedPlay'
 
 export type Modal = 'help' | 'hint' | 'new'
@@ -8,7 +9,8 @@ type Results = { view: 'closed' } | { view: 'scores'; notice?: string } | { view
 export function useGameDialogs() {
   const [modal, setModal] = useState<Modal | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  const [chromeOpen, setChromeOpen] = useState(false)
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const chromeOpen = panel !== null
   const [sharedBoard, setSharedBoard] = useState(linkedLeaderboard)
   const [results, setResults] = useState<Results>({ view: 'closed' })
   const [dismissedScore, setDismissedScore] = useState('')
@@ -43,7 +45,7 @@ export function useGameDialogs() {
       setDismissedScore(attempt ?? '')
     }
   }
-  return { modal, setModal, dialog, chromeOpen, setChromeOpen, sharedBoard, results, historyOpen, historyBoard,
+  return { modal, setModal, dialog, chromeOpen, panel, setPanel, sharedBoard, results, historyOpen, historyBoard,
     dismissedScore, resetDialogs, showScores, openHistory, closeScores, closeHistory: () => setResults({ view: 'closed' }),
     paused: Boolean(modal || sharedBoard) || chromeOpen || results.view !== 'closed' }
 }

@@ -2,11 +2,11 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Crown } from './Icons'
 import { replaySeed } from './session'
-import { useGameUpdate, useInstallation } from './useGamePlatform'
+import { useGameUpdate, type useInstallation } from './useGamePlatform'
 import InstallSteps from './InstallSteps'
 import './game-chrome.css'
 
-type Panel = 'install' | 'settings' | 'share' | 'update'
+export type Panel = 'install' | 'settings' | 'share' | 'update'
 const WinConfetti = lazy(() => import('./WinConfetti'))
 const gameUrl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href
 const prefKey = 'queens.preferences.v1'
@@ -82,23 +82,23 @@ interface ChromeProps {
   leaderboardFirst: boolean
   onLeaderboardFirstChange: (enabled: boolean) => void
   beforeUpdate: () => void
-  onDialogChange: (open: boolean) => void
+  panel: Panel | null
+  setPanel: (panel: Panel | null) => void
+  install: ReturnType<typeof useInstallation>
+  openInstall: () => void
+  regionLetters: boolean
+  onRegionLettersChange: (enabled: boolean) => void
   onLeaderboardHistory: () => void
   boardAction?: ReactNode
 }
 
 export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onLeaderboardFirstChange,
-  beforeUpdate, onDialogChange, onLeaderboardHistory, boardAction }: ChromeProps) {
-  const install = useInstallation()
+  beforeUpdate, panel, setPanel, install, openInstall, regionLetters, onRegionLettersChange, onLeaderboardHistory, boardAction }: ChromeProps) {
   const update = useGameUpdate(beforeUpdate)
-  const [panel, setPanel] = useState<Panel | null>(null)
   const [preferences, setPreferences] = useState(readPreferences)
   const dialog = useRef<HTMLDialogElement>(null)
-  const lastInstallOffer = useRef<number | null>(null)
   const offeredUpdate = useRef<ServiceWorker | null>(null)
   const nativeInstall = install.canInstall || install.busy
-  const visible = panel !== null
-  useEffect(() => { onDialogChange(visible) }, [visible, onDialogChange])
   useEffect(() => {
     if (panel && dialog.current && !dialog.current.open) dialog.current.showModal()
   }, [panel])
@@ -108,13 +108,9 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
   useEffect(() => {
     function offer() {
       if (document.hidden || replaySeed !== null) return
-      if (panel === 'install') lastInstallOffer.current = install.visit
       const otherDialog = [...document.querySelectorAll('dialog[open]')].some(element => element !== dialog.current)
-      if (otherDialog || panel || !install.checked) return
-      if (!install.installed && lastInstallOffer.current !== install.visit) {
-        lastInstallOffer.current = install.visit
-        setPanel('install')
-      } else if (update.available && offeredUpdate.current !== update.available) {
+      if (otherDialog || panel) return
+      if (update.available && offeredUpdate.current !== update.available) {
         offeredUpdate.current = update.available
         setPanel('update')
       }
@@ -126,7 +122,7 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
       document.removeEventListener('visibilitychange', offer)
       document.removeEventListener('close', offer, true)
     }
-  }, [panel, install.checked, install.installed, install.visit, update.available])
+  }, [panel, setPanel, update.available])
 
   async function share() {
     if (!await shareLink({ title: 'Queens', url: gameUrl })) setPanel('share')
@@ -138,10 +134,6 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
     visitPreferences = next
   }
   function close() { dialog.current?.close() }
-  function openInstall() {
-    install.clearMessage()
-    setPanel('install')
-  }
   return <>
     <button type="button" className="chrome-tool history-tool" aria-label="Leaderboard history" title="Leaderboard history"
       aria-haspopup="dialog" onClick={onLeaderboardHistory}><Crown gold /></button>
@@ -163,15 +155,21 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
       </>}
       {panel === 'settings' && <>
         <div className="settings-layout">
-          <fieldset className="board-position">
-            <legend>Landscape board position</legend>
-            <div className="position-choices">{(['left', 'right'] as const).map(side =>
-              <label key={side} htmlFor={'board-' + side}>
-                <input id={'board-' + side} type="radio" name="board-position" value={side}
-                  checked={boardSide === side} onChange={() => onBoardSideChange(side)} />
-                {side === 'left' ? 'Left' : 'Right'}
-              </label>)}</div>
-          </fieldset>
+          <div className="board-options">
+            <fieldset className="board-position">
+              <legend>Landscape board position</legend>
+              <div className="position-choices">{(['left', 'right'] as const).map(side =>
+                <label key={side} htmlFor={'board-' + side}>
+                  <input id={'board-' + side} type="radio" name="board-position" value={side}
+                    checked={boardSide === side} onChange={() => onBoardSideChange(side)} />
+                  {side === 'left' ? 'Left' : 'Right'}
+                </label>)}</div>
+            </fieldset>
+            <div className="chrome-options">
+              <label>Show region letters<input type="checkbox" checked={regionLetters}
+                onChange={event => onRegionLettersChange(event.target.checked)} /></label>
+            </div>
+          </div>
           <div className="chrome-options">
             <label className="leaderboard-first-option">Play leaderboard first<input type="checkbox" checked={leaderboardFirst}
               onChange={event => onLeaderboardFirstChange(event.target.checked)} /></label>
@@ -182,7 +180,7 @@ export function GameChrome({ boardSide, onBoardSideChange, leaderboardFirst, onL
         <div className="settings-actions">
           {boardAction}
           <button type="button" className="chrome-full" onClick={() => { close(); onLeaderboardHistory() }}><Crown gold />Leaderboard history</button>
-          {!install.installed && <button className="chrome-full" onClick={openInstall}><ToolbarIcon name="download" />Install Queens</button>}
+          {install.checked && !install.installed && <button className="chrome-full" onClick={openInstall}><ToolbarIcon name="download" />Install Queens</button>}
           {update.available && <button className="chrome-full" onClick={() => setPanel('update')}>Update available</button>}
           <button type="button" className="primary chrome-full" onClick={close}>Done</button>
         </div>

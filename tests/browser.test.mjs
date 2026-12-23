@@ -32,6 +32,11 @@ async function ready(page) {
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 49, cells)
 }
 
+async function expectNoInstall(page) {
+  await ready(page)
+  assert.equal(await page.getByRole('dialog', { name: /install/i }).isVisible(), false)
+}
+
 async function dismissInstall(page) {
   await button(page.getByRole('dialog', { name: /install/i }), 'Not now').click()
 }
@@ -46,11 +51,13 @@ async function openGame(t, options = {}, url = base) {
   t.after(() => assert.deepEqual(errors, []))
   await page.goto(url)
   await ready(page)
+  await expectNoInstall(page)
   if (options.viewport?.width === 390) {
+    await button(page, 'Install Queens').click()
     await page.getByRole('dialog', { name: 'Install Queens' }).waitFor()
     await screenshot(page, 'phone-install')
+    await dismissInstall(page)
   }
-  await dismissInstall(page)
   await page.getByRole('button', { name: /^Standard\b/ }).click()
   return { page, context }
 }
@@ -166,7 +173,7 @@ test('a mouse drag crosses empty squares once and Undo restores the stroke after
   assert.deepEqual(await row.evaluateAll(nodes => nodes.map(node => node.dataset.mark)),
     ['x', 'x', 'queen', 'x', 'x', 'x', 'x'])
   await page.reload()
-  await dismissInstall(page)
+  await expectNoInstall(page)
   await button(page, 'Undo').click()
   assert.deepEqual(await row.evaluateAll(nodes => nodes.map(node => node.dataset.mark)),
     ['empty', 'empty', 'queen', 'empty', 'x', 'empty', 'empty'])
@@ -338,7 +345,7 @@ test('timer, saved game, and an independently solved win survive reload', async 
   const elapsed = await elapsedSeconds(page)
   await page.reload()
   await ready(page)
-  await dismissInstall(page)
+  await expectNoInstall(page)
   assert.deepEqual(await regions(page), initial)
   await waitMark(page, solution[0], 'queen')
   assert.ok(await elapsedSeconds(page) >= elapsed, 'elapsed time survives refresh')
@@ -360,7 +367,7 @@ test('timer, saved game, and an independently solved win survive reload', async 
   assert.equal(await timer.innerText(), finalTime, 'timer stops on completion')
   await page.reload()
   await ready(page)
-  await dismissInstall(page)
+  await expectNoInstall(page)
   await won.waitFor()
   assert.equal(await page.locator(`${cells}[data-mark="queen"]`).count(), 7)
   assert.equal(await timer.innerText(), finalTime)
@@ -423,7 +430,7 @@ test('Share and the canonical link use the public Queens URL, and Settings retai
   await page.keyboard.press('Escape')
   await page.reload()
   await ready(page)
-  await dismissInstall(page)
+  await expectNoInstall(page)
   await settings.click()
   assert.equal(await sound.isChecked(), !originalSound)
   assert.equal(await confetti.isChecked(), !originalConfetti)
@@ -441,6 +448,7 @@ test('manual installation instructions offer the public link', async t => {
   })
   const page = await context.newPage()
   await page.goto(base)
+  await button(page, 'Install Queens').click()
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   await offer.getByText('Copy the game link', { exact: true }).click()
   assert.equal(await offer.getByLabel('Game link').inputValue(), publicShareUrl)
@@ -450,7 +458,7 @@ test('manual installation instructions offer the public link', async t => {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), publicShareUrl)
 })
 
-test('a declined install is offered again on reload and on a new browser visit', async t => {
+test('a declined install remains available on demand across reloads and new visits', async t => {
   const context = await browser.newContext()
   t.after(() => context.close())
   await context.addInitScript(() => {
@@ -461,15 +469,18 @@ test('a declined install is offered again on reload and on a new browser visit',
   })
   const page = await context.newPage()
   await page.goto(base)
+  await button(page, 'Install Queens').click()
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   await button(offer, 'Install app').click()
   await offer.getByText('Installation canceled. You can keep playing here.', { exact: true }).waitFor()
   await dismissInstall(page)
   await page.reload()
-  await dismissInstall(page)
+  await expectNoInstall(page)
+  await button(page, 'Install Queens').waitFor()
   const nextVisit = await context.newPage()
   await nextVisit.goto(base)
-  await dismissInstall(nextVisit)
+  await expectNoInstall(nextVisit)
+  await button(nextVisit, 'Install Queens').waitFor()
 })
 
 test('installed-app detection recognizes the served app ID without a manifest URL', async t => {
@@ -518,7 +529,7 @@ test('a late ranked start cannot replace another window’s newer Standard game'
   async function chooser() {
     const page = await context.newPage()
     await page.goto(base)
-    await dismissInstall(page)
+    await expectNoInstall(page)
     await page.locator('.mode-option.ranked').waitFor()
     return page
   }
@@ -556,13 +567,13 @@ test('closing an older window preserves the moves made in a newer window', async
   const newer = await context.newPage()
   await newer.goto(base)
   await ready(newer)
-  await dismissInstall(newer)
+  await expectNoInstall(newer)
   await waitMark(newer, 4, 'x')
   await doubleMark(newer, 13)
   await older.close()
   await newer.reload()
   await ready(newer)
-  await dismissInstall(newer)
+  await expectNoInstall(newer)
   assert.deepEqual(await regions(newer), original)
   await waitMark(newer, 4, 'x')
   await waitMark(newer, 13, 'queen')
@@ -611,8 +622,8 @@ async function assertRegionProgress(page, count) {
   assert.equal((await card.locator('.court-count:visible').innerText()).replace(/\s/g, ''), count + '/7')
   assert.equal(await track.getByRole('img').count(), 7, 'each region has a visible progress indicator')
   assert.equal(await track.getByRole('img').locator('svg.crown-icon:visible').count(), 7, 'each labeled slot displays its crown')
-  assert.equal(await track.getByRole('img', { name: /region: 1 queens?$/i }).count(), count)
-  assert.equal(await track.getByRole('img', { name: /region: 0 queens?$/i }).count(), 7 - count)
+  assert.equal(await track.getByRole('img', { name: /region [A-G]: 1 queen$/i }).count(), count)
+  assert.equal(await track.getByRole('img', { name: /region [A-G]: 0 queens$/i }).count(), 7 - count)
 }
 
 async function assertLandscapePanel(page, viewportHeight) {
@@ -773,7 +784,7 @@ test('landscape board position persists, keeps the same game, and leaves portrai
   async function reloadGame() {
     await page.reload()
     await ready(page)
-    await dismissInstall(page)
+    await expectNoInstall(page)
   }
 
   await changeSide('Right', 'Left')
@@ -862,7 +873,7 @@ for (const [width, height] of [[740, 720], [960, 600], [1024, 768], [1280, 800]]
     await assertTabletSide('Left')
     await page.reload()
     await ready(page)
-    await dismissInstall(page)
+    await expectNoInstall(page)
     await assertTabletSide('Left')
 
     await page.setViewportSize(portrait)
@@ -902,7 +913,7 @@ test('offline reload restores progress, local fonts, and fresh-board generation'
     }))
   })
   assert.deepEqual(lazyFeatures, [true, true, true])
-  await dismissInstall(page)
+  await expectNoInstall(page)
   assert.deepEqual(await regions(page), original)
   await waitMark(page, 0, 'x')
   await button(page, 'New board').click()
@@ -920,7 +931,7 @@ test('Chromium installs Queens and launches a playable standalone window', async
   const page = await context.newPage()
   await page.goto(base)
   await ready(page)
-  await dismissInstall(page)
+  await expectNoInstall(page)
   await page.getByRole('button', { name: /^Standard\b/ }).click()
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
   const manifest = await page.evaluate(async () => {
@@ -970,7 +981,9 @@ test('Chromium installs Queens and launches a playable standalone window', async
   const afterUninstall = await context.newPage()
   await afterUninstall.goto(base)
   await ready(afterUninstall)
-  await dismissInstall(afterUninstall)
+  await expectNoInstall(afterUninstall)
+  await button(afterUninstall, 'Settings').click()
+  await button(afterUninstall.getByRole('dialog', { name: 'Settings' }), 'Install Queens').waitFor()
 })
 
 // Serve two successive versions of the tested build from an isolated loopback origin.
@@ -1039,7 +1052,7 @@ test('an actual worker update can be deferred, resumed in Settings, and applied 
   await button(update, 'Update now').click()
   await page.waitForFunction(() => document.documentElement.dataset.release === '2')
   await ready(page)
-  await dismissInstall(page)
+  await expectNoInstall(page)
   assert.deepEqual(await regions(page), original)
   await waitMark(page, 1, 'x')
   await waitMark(page, 2, 'x')
@@ -1048,4 +1061,27 @@ test('an actual worker update can be deferred, resumed in Settings, and applied 
   await button(page, 'Undo').click()
   await waitMark(page, 2, 'empty')
   await waitMark(page, 1, 'x')
+})
+
+test('each region has one matching court letter and the display preference persists', async t => {
+  const { page } = await openGame(t)
+  assert.deepEqual(await page.locator('.slot-key').allTextContents(), [...'ABCDEFG'])
+  for (let region = 0; region < 7; region++) {
+    const letter = 'ABCDEFG'[region]
+    const cells = page.locator('.cell[data-region="' + region + '"]')
+    assert.deepEqual(await cells.locator('.region-key').allTextContents(), [letter])
+    assert.ok((await cells.first().getAttribute('aria-label')).includes('region ' + letter))
+    const slot = page.locator('.crown-slot').nth(region)
+    await cells.first().click()
+    await cells.first().click()
+    assert.ok((await slot.getAttribute('aria-label')).includes('region ' + letter + ': 1 queen'))
+    await cells.first().click()
+  }
+  await button(page, 'Settings').click()
+  await page.getByLabel('Show region letters').uncheck()
+  await button(page, 'Done').click()
+  await page.reload()
+  await ready(page)
+  assert.equal(await page.locator('.slot-key, .region-key').count(), 0)
+  assert.equal(await page.locator('.crown-slot').count(), 7)
 })

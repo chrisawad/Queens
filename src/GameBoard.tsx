@@ -16,7 +16,10 @@ export const colors = [
 ] as const
 export const regionColors = colors.map(([, color]) => color)
 
+export function regionKey(region: number) { return String.fromCharCode(65 + region) }
+
 interface GameBoardProps {
+  showLetters: boolean
   puzzle: Puzzle
   marks: readonly Mark[]
   conflicts: ReadonlySet<number>
@@ -44,11 +47,11 @@ function boardRows({ size, regions }: Puzzle) {
       '--top-line': sameAbove ? 'var(--cell-line)' : 'var(--ink)',
       '--left-line': sameLeft ? 'var(--cell-line)' : 'var(--ink)',
     } as CSSProperties
-    return { cell, region, style, location: `Row ${row + 1}, column ${col + 1}, ${name} region` }
+    return { cell, region, first: regions.indexOf(region) === cell, style, location: `Row ${row + 1}, column ${col + 1}, ${name} region ${regionKey(region)}` }
   }))
 }
 
-export function GameBoard({ puzzle, marks, conflicts, hintedCell, finished, choosing, disabled,
+export function GameBoard({ puzzle, showLetters, marks, conflicts, hintedCell, finished, choosing, disabled,
   label, onCycle, onCrossOut }: GameBoardProps) {
   const board = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
@@ -82,7 +85,7 @@ export function GameBoard({ puzzle, marks, conflicts, hintedCell, finished, choo
   return <div className="board-grid" inert={choosing} ref={board} {...handlers} role="grid"
     aria-label={`${label}, ${puzzle.size} rows and ${puzzle.size} columns`}>
     {rows.map((row, index) => <div key={index} role="row" style={{ display: 'contents' }}>
-      {row.map(({ cell, region, location, style }) => {
+      {row.map(({ cell, region, first, location, style }) => {
         const mark = marks[cell] === 'empty' && preview?.has(cell) ? 'x' : marks[cell]
         const conflict = conflicts.has(cell)
         return <div key={cell} role="gridcell" style={{ display: 'contents' }}>
@@ -91,6 +94,7 @@ export function GameBoard({ puzzle, marks, conflicts, hintedCell, finished, choo
             aria-invalid={conflict || undefined} aria-disabled={finished || undefined}
             aria-label={`${location}, ${mark === 'x' ? 'X mark' : mark}${conflict ? ', conflict' : ''}`}
             onFocus={() => setActive(cell)} onKeyDown={navigate} onClick={() => { if (!locked) onCycle(cell) }}>
+            {showLetters && first && <span className="region-key" aria-hidden="true">{regionKey(region)}</span>}
             {mark === 'queen' ? <Crown /> : mark === 'x' ? <Icon name="cross" /> : null}
           </button>
         </div>

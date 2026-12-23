@@ -98,6 +98,8 @@
   .settings-layout .board-position, .settings-layout .chrome-options { margin: .25rem 0; }
   .settings-layout .chrome-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
   .settings-layout .chrome-options label { gap: .4rem; min-height: 3rem; padding: .35rem 0; }
-  .settings-layout .leaderboard-first-option { grid-column: 1 / -1; }
+  .settings-layout .leaderboard-first-option, .board-options .chrome-options label { grid-column: 1 / -1; }
+  .game-chrome-dialog:has(.settings-layout) { padding-block: .5rem; }
+  .settings-actions .chrome-full { margin-block-start: 0; }
   .settings-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .45rem; }
 }

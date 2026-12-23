@@ -514,3 +514,55 @@ dialog form { gap: .6rem; justify-content: flex-end; margin-top: 1.25rem; }
   .cell[data-mark="queen"] .crown-icon { animation: place-queen .19s ease-out; }
   @keyframes place-queen { 0% { transform: translateY(-12%) scale(.82); opacity: .6; } 75% { transform: translateY(1%) scale(1.06); } }
 }
+
+.mode-title { display: grid; align-items: center; grid-template-columns: 1fr auto; row-gap: .65rem }
+.mode-title h2 { grid-column: 1/-1 }
+.mode-install { display: inline-flex; align-items: center; gap: 6px; color: #ffe0a6; background: #41344c; border: 1px solid #81667c; border-radius: 12px; padding: 6px 13px; min-height: 44px; font-size: .93rem; font-weight: 700 }
+.mode-install svg { width: 16px; height: 16px }
+@media (max-height:520px) and (orientation:landscape), (max-width:365px) {
+  .mode-title .mode-seal { display: none }
+  .mode-title { column-gap: 6px }
+  .mode-title h2 { grid-column: 1; grid-row: 1; font-size: 1.1rem; margin: 0 }
+  .mode-title .mode-install { grid-column: 2; grid-row: 1; padding-inline: 8px }
+  .mode-content { gap: .4rem }
+  .mode-option { padding: .5rem }
+}
+.cell .region-key { position: absolute; inset-block-start: 2px; inset-inline-start: 2px; display: grid; place-items: center; inline-size: clamp(14px,2vmin,19px); block-size: clamp(14px,2vmin,19px); background: #fff9eaab; border-radius: 4px; line-height: 1; color: #2b233c; font-size: clamp(.7rem,1.7vmin,.9rem); font-weight: 900; pointer-events: none }
+.cell[data-mark=queen] .region-key,.cell[data-mark=x] .region-key { background: transparent; inset-block-start: 0; inset-inline-start: 0; font-size: clamp(.625rem,1.3vmin,.8rem); inline-size: auto; block-size: auto; padding: 1px }
+.crown-slot .slot-key { font-weight: 850; color: inherit; font-size: .94rem; line-height: 1; letter-spacing: .01em }
+.crown-track:has(.slot-key) .crown-slot { display: flex; align-items: center; justify-content: center; gap: 5px }
+.crown-track:has(.slot-key) .crown-slot .crown-icon { width: clamp(14px,2vmin,20px); height: auto }
+.board-note:has(.note-step) { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; justify-content: center; text-align: center; font-size: .92rem; line-height: 1.16 }
+.board-note:has(.note-step) .note-step { display: flex; align-items: center; gap: 5px; font-weight: 680 }
+.board-note .note-step b { font-size: 1.15rem }
+.board-note .note-step .crown-icon { color: #ffdb84; width: 1.25rem; height: 1.2rem; vertical-align: middle }
+@media (orientation:landscape) and (max-height:600px) {
+  .court-card .court-body { padding-block: 6px 9px }
+  .crown-track:has(.slot-key) .crown-slot { flex-direction: column; gap: 2px; height: auto; max-height: none; min-height: 38px; border-radius: 6px; aspect-ratio: auto }
+  .crown-track:has(.slot-key) .crown-slot .crown-icon { width: 12px; height: 11px }
+  .crown-slot .slot-key { font-size: .8rem }
+  .court-card .crown-track { margin-block-start: 5px; gap: 4px }
+  .court-card:has(.slot-key) .crown-slot::after { height: 2px }
+  .board-note:has(.note-step) { display: grid; align-content: center; gap: 2px; max-width: 100%; font-size: .875rem; border-radius: 10px; background: #251e3cde; border: 1px solid #554966; justify-content: center; justify-items: center; line-height: 1.1; padding: 3px }
+  .board-note:has(.note-step) .note-step { gap: 5px }
+  .board-note:has(.note-step) .note-step :is(b,.crown-icon) { width: 16px; height: 16px; font-size: 1rem; line-height: 16px }
+}
+@media (orientation:portrait) and (max-width:760px) {
+  .court-card { display: flex; flex-direction: column }
+  .court-card .court-body { order: -1; padding: 12px 15px 14px }
+  .court-card .court-body .crown-track { margin-top: 10px; gap: 5px }
+  .court-card:has(.slot-key) .crown-slot { max-height: none; min-height: 41px; gap: 3px }
+  .court-card:has(.slot-key) .crown-slot .slot-key { font-size: .83rem }
+  .board-note:has(.note-step) { gap: 10px 20px }
+}
+@media (max-width:365px) and (orientation:portrait) {
+  .court-card .court-body { padding: 9px }
+  .court-card:has(.slot-key) .crown-slot { flex-direction: column }
+  .court-card:has(.slot-key) .crown-slot .crown-icon { height: 12px; width: 13px }
+  .court-card:has(.slot-key) .crown-slot .slot-key { font-size: .74rem }
+  .board-note:has(.note-step) { font-size: .83rem; gap: 5px }
+}
+@media (min-width:761px) and (min-height:601px) {
+  .board-note:has(.note-step) { gap: 12px; justify-content: flex-start }
+  .board-note .note-step { padding: 9px 13px; background: #2a2542; border-radius: 12px; border: 1px solid #5e5374 }
+}

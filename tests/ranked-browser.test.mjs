@@ -38,7 +38,8 @@ async function resetAndResume(page) {
   assert.deepEqual(cleared.history, [])
   assert.equal(await page.locator('[data-hinted="true"]').count(), 0)
   await page.reload()
-  await page.getByRole('button', { name: 'Not now' }).click()
+  await page.locator('.board-grid').waitFor()
+  assert.equal(await page.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   const timer = before.ranked && !before.rankedForfeit ? 'Leaderboard elapsed time' : 'Elapsed time'
   await page.getByRole('timer', { name: timer, exact: true }).waitFor()
   const resumed = await session(page)
@@ -77,7 +78,8 @@ test('ranked games check each new board and show who promoted it in history', as
       if (req.url().includes('/api/leaderboard/')) calls.push({ page, path: new URL(req.url()).pathname.split('/').pop() })
     })
     await page.goto(base)
-    await page.getByRole('button', { name: 'Not now' }).click()
+    await page.locator('.board-grid').waitFor()
+    assert.equal(await page.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
     return page
   }
   const newBoard = page => page.getByRole('button', { name: 'New board', exact: true }).click()
@@ -125,7 +127,8 @@ test('ranked games check each new board and show who promoted it in history', as
   await rankedTimer.waitFor()
   const preferredAttempt = (await session(preferred)).ranked
   await preferred.reload()
-  await preferred.getByRole('button', { name: 'Not now' }).click()
+  await preferred.locator('.board-grid').waitFor()
+  assert.equal(await preferred.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   await rankedTimer.waitFor()
   assert.deepEqual((await session(preferred)).ranked, preferredAttempt)
   await leaveRanked(preferred)
@@ -138,7 +141,8 @@ test('ranked games check each new board and show who promoted it in history', as
   const bob = await player(568, 320)
   const gameA = await start(alice, 'Ruby')
   await alice.reload()
-  await alice.getByRole('button', { name: 'Not now' }).click()
+  await alice.locator('.board-grid').waitFor()
+  assert.equal(await alice.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   const gameB = await start(bob, 'Violet')
   assert.equal(preferredAttempt.board, gameA.ranked.board)
   assert.equal(gameA.ranked.board, gameB.ranked.board)
@@ -215,7 +219,8 @@ test('ranked games check each new board and show who promoted it in history', as
   const tabQueueCalls = []
   otherTab.on('request', req => { if (/\/(available|start)$/.test(req.url())) tabQueueCalls.push(new URL(req.url()).pathname.split('/').pop()) })
   await otherTab.goto(base)
-  await otherTab.getByRole('button', { name: 'Not now' }).click()
+  await otherTab.locator('.board-grid').waitFor()
+  assert.equal(await otherTab.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   await newBoard(otherTab)
   await otherTab.getByText(/Ranked queue caught up/).waitFor()
   assert.deepEqual(tabQueueCalls, ['available'])
@@ -224,7 +229,8 @@ test('ranked games check each new board and show who promoted it in history', as
   await alice.bringToFront()
   // Headless tabs can stay visible simultaneously. Resume the board the other tab saved.
   await alice.reload()
-  await alice.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
+  await alice.locator('.board-grid').waitFor()
+  assert.equal(await alice.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   const promotionCalls = () => calls.filter(call => call.page === alice && call.path === 'publish').length
   const beforeOpening = promotionCalls()
   await placeQueens(alice, await session(alice))
@@ -239,7 +245,8 @@ test('ranked games check each new board and show who promoted it in history', as
   const secondPromoted = await publishEarly(alice)
   assert.ok(secondPromoted > firstPromoted)
   await alice.reload()
-  await alice.getByRole('button', { name: 'Not now' }).click()
+  await alice.locator('.board-grid').waitFor()
+  assert.equal(await alice.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   await newBoard(alice)
   await alice.getByText(/Ranked queue caught up/).waitFor()
 
@@ -348,7 +355,8 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   const page = await browser.newPage({ viewport: { width: 360, height: 640 } })
   page.setDefaultTimeout(10000)
   await page.goto(process.env.QUEENS_URL || 'http://localhost:8085/')
-  await page.getByRole('button', { name: 'Not now' }).click()
+  await page.locator('.board-grid').waitFor()
+  assert.equal(await page.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   const choose = () => page.getByRole('button', { name: /^Standard\b/ }).click()
   await choose()
   async function nextBoard() {
@@ -460,7 +468,8 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
   // The native dialog's close event clears the shared URL after the click.
   await guest.waitForURL(url => url.hash === '')
   assert.equal(new URL(guest.url()).hash, '')
-  await guest.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
+  await guest.locator('.board-grid').waitFor()
+  assert.equal(await guest.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   await guest.evaluate(() => { location.hash = 'leaderboard=9007199254740991' })
   await shared.getByText('This board could not be found.').waitFor()
   assert.equal(await shared.getByRole('button', { name: 'Challenge', exact: true }).count(), 0)
@@ -490,12 +499,11 @@ test('mobile Standard wins promote automatically and support naming, retry, hint
         localStorage.setItem(key, JSON.stringify(game))
       }, { solution: generatePuzzle(game.seed).solution, restarted: caseName === 'legacyReset' })
       await page.reload()
-      const install = page.getByRole('dialog', { name: 'Install Queens' })
-      await scores.or(install).first().waitFor()
-      if (await install.isVisible()) await install.getByRole('button', { name: 'Not now' }).click()
+      await scores.waitFor()
     } else {
       await page.reload()
-      await page.getByRole('button', { name: 'Not now' }).click()
+      await page.locator('.board-grid').waitFor()
+      assert.equal(await page.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
       if (caseName === 'hint' || caseName === 'replay') {
         await page.route('**/api/leaderboard/publish', route => route.abort(), { times: 1 })
       }

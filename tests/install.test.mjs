@@ -114,6 +114,13 @@ async function checkCompactOffer(offer, { busy = false, message = '' } = {}) {
   assert.doesNotMatch(await offer.innerText(), /Installation help|Safari|Chrome|Add to Home Screen|Open in browser|Copy the game link/i)
 }
 
+async function openInstall(page) {
+  const action = page.getByRole('button', { name: 'Install Queens', exact: true })
+  await action.waitFor()
+  assert.equal(await page.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
+  await action.click()
+}
+
 async function reopenFromSettings(page, offer) {
   await offer.getByRole('button', { name: 'Not now' }).click()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -167,6 +174,7 @@ for (const scenario of [
       assert.equal(response.status(), 200)
       await page.locator('[data-index="0"]').waitFor({ timeout: 60000 })
       await page.waitForFunction(() => !document.hidden, undefined, { timeout: 60000 })
+        await openInstall(page)
       await offer.waitFor()
     } catch (error) {
       t.diagnostic(JSON.stringify({ failures, page: await page.evaluate(() => ({
@@ -192,7 +200,7 @@ for (const scenario of [
       await checkMobileDirections(offer, scenario.system)
       await dismiss.click()
       await page.reload()
-      await dismiss.click()
+      assert.equal(await offer.isVisible(), false)
       await cell.click()
       assert.equal(await cell.getAttribute('data-mark'), 'queen')
       await page.getByRole('button', { name: 'Undo' }).click()
@@ -203,6 +211,9 @@ for (const scenario of [
       assert.equal(await offer.isVisible(), false)
       const dashboardReturn = gameEntry('tab=court&from=games-dashboard&color=violet')
       await page.goto(dashboardReturn)
+      assert.equal(await offer.isVisible(), false)
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
       await checkMobileDirections(offer, scenario.system)
       await dismiss.click()
       assert.equal(page.url(), dashboardReturn)
@@ -233,6 +244,7 @@ test('a successful native install closes the dialog and removes the install acti
   })
   const page = await context.newPage()
   await page.goto(base)
+  await openInstall(page)
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   await checkCompactOffer(offer)
   await offer.getByRole('button', { name: 'Install app', exact: true }).click()
@@ -249,6 +261,7 @@ for (const [system, userAgent] of [['iOS', iphone], ['Android', android]]) {
     const context = await mobileContext(t, userAgent, {})
     const page = await context.newPage()
     await page.goto(base)
+    await openInstall(page)
     await checkMobileDirections(page.getByRole('dialog', { name: 'Install Queens' }), system, { embedded: false })
   })
 }
@@ -268,6 +281,7 @@ for (const [name, userAgent, instructions] of [
     })
     const page = await context.newPage()
     await page.goto(base)
+    await openInstall(page)
     const offer = page.getByRole('dialog', { name: 'Install Queens' })
     await offer.getByText(instructions, { exact: true }).waitFor()
     const link = offer.getByLabel('Game link')
@@ -286,6 +300,7 @@ for (const outcome of ['dismissed', 'unavailable']) {
     page.setDefaultTimeout(15000)
     page.setDefaultNavigationTimeout(60000)
     await page.goto(gameEntry('from=games-dashboard'))
+    await openInstall(page)
     const offer = page.getByRole('dialog', { name: 'Install Queens' })
     await offer.waitFor()
     await checkMobileDirections(offer, 'Android')
@@ -330,6 +345,7 @@ for (const errorName of ['AbortError', 'NotAllowedError']) {
     }, errorName)
     const page = await context.newPage()
     await page.goto(gameEntry('from=games-dashboard'))
+    await openInstall(page)
     const offer = page.getByRole('dialog', { name: 'Install Queens' })
     const install = offer.getByRole('button', { name: 'Install app', exact: true })
     await checkCompactOffer(offer)
@@ -362,9 +378,8 @@ for (const errorName of ['AbortError', 'NotAllowedError']) {
   })
 }
 
-test('browser history and a fresh tab each offer installation once without interrupting ordinary refocus', async t => {
-  // Playwright disables the back/forward cache by default. A normal reload
-  // creates a new document and cannot reveal a stale, per-visit install flag.
+test('history, fresh tabs and refocus keep installation on demand without interrupting play', async t => {
+  // Exercise a restored document, not a fresh navigation.
   const historyBrowser = await chromium.launch({
     executablePath,
     ignoreDefaultArgs: ['--disable-back-forward-cache'],
@@ -378,6 +393,7 @@ test('browser history and a fresh tab each offer installation once without inter
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
   await page.goto(base)
+  await openInstall(page)
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   const dismiss = offer.getByRole('button', { name: 'Not now' })
   await dismiss.click()
@@ -391,7 +407,8 @@ test('browser history and a fresh tab each offer installation once without inter
   await otherTab.goto('data:text/html,<title>Other tab</title>')
   await otherTab.bringToFront()
   await otherTab.goto(base)
-  await otherTab.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
+  await otherTab.locator('[data-index="0"][data-mark="x"]').waitFor()
+  assert.equal(await otherTab.getByRole('dialog', { name: 'Install Queens' }).isVisible(), false)
   await otherTab.getByRole('button', { name: 'Settings', exact: true }).click()
   await otherTab.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
   await otherTab.getByRole('dialog', { name: 'Install Queens' }).getByRole('button', { name: 'Not now' }).click()
@@ -404,7 +421,7 @@ test('browser history and a fresh tab each offer installation once without inter
   await page.goto('data:text/html,<title>Other page</title>')
   await page.goBack({ waitUntil: 'commit' })
   await page.waitForFunction(() => window.restoredFromHistory === true)
-  await dismiss.click()
+  assert.equal(await offer.isVisible(), false)
   assert.equal(await cell.getAttribute('data-mark'), 'x')
   await cell.click()
   assert.equal(await cell.getAttribute('data-mark'), 'queen')
@@ -425,6 +442,7 @@ test('a regular browser uses a compact native offer and preserves a deferred pro
   })
   const page = await context.newPage()
   await page.goto(base)
+  await openInstall(page)
   const offer = page.getByRole('dialog', { name: 'Install Queens' })
   const install = offer.getByRole('button', { name: 'Install app' })
   await checkCompactOffer(offer)
@@ -471,6 +489,7 @@ for (const [platform, userAgent] of [
     await page.locator('iframe').evaluate((frame, game) => { frame.src = game }, base)
     const frame = page.frameLocator('iframe')
     const offer = frame.getByRole('dialog', { name: 'Install Queens' })
+    await openInstall(frame)
     await offer.waitFor()
     await checkMobileDirections(offer, platform)
     await offer.getByRole('button', { name: 'Not now' }).click()
@@ -478,7 +497,8 @@ for (const [platform, userAgent] of [
     await frame.locator('[data-index="0"]').click()
     assert.equal(await frame.locator('[data-index="0"]').getAttribute('data-mark'), 'x')
     await page.locator('iframe').evaluate(el => el.contentWindow.location.reload())
-    await offer.getByRole('button', { name: 'Not now' }).click()
+    await frame.locator('[data-index="0"][data-mark="x"]').waitFor()
+    assert.equal(await offer.isVisible(), false)
     await frame.getByRole('button', { name: 'Settings' }).click()
     await frame.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Install Queens' }).click()
     await checkMobileDirections(offer, platform)
