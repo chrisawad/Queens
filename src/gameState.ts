@@ -27,6 +27,14 @@ function changeMarks(state: GameState, marks: Mark[], history: GameSession['hist
   if (state.game.finished && !state.replay && !game.ranked && !position.won) {
     game = { ...skipOpening(game, 'replay'), dismissedPromotion: false }
   }
+  // A single deduction may cover several taps or strokes. Leave its remaining
+  // targets visible until the player finishes it or makes a different move.
+  const prior = state.hint
+  if (prior?.action === 'exclude' && history.length > state.game.history.length &&
+      marks.every((mark, i) => mark === state.game.marks[i] || (mark === 'x' && prior.targets.includes(i)))) {
+    const targets = prior.targets.filter(cell => marks[cell] === 'empty')
+    if (targets.length) return { ...state, game, position, hint: { ...prior, cell: targets[0]!, targets } }
+  }
   return { ...state, game, position, hint: null }
 }
 

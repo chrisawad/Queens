@@ -3,7 +3,7 @@ import { linkedLeaderboard } from '@chrisawad/leaderboard'
 import type { Panel } from './GameChrome'
 import type { HistoryBoard } from './RankedPlay'
 
-export type Modal = 'help' | 'hint' | 'new'
+export type Modal = 'help' | 'hint' | 'new' | 'reason'
 type Results = { view: 'closed' } | { view: 'scores'; notice?: string } | { view: 'history'; board?: HistoryBoard }
 
 export function useGameDialogs() {

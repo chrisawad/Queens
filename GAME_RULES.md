@@ -15,6 +15,9 @@ Tap or click an empty square once to mark it with an X. Tap the same square agai
 - If a region has just one square, its queen belongs there.
 - After placing a queen, you can mark the other squares in its row, column, and region with Xs. You can also mark every square that touches it, including diagonal neighbors.
 - If a row, column, or region has just one possible square left, its queen belongs in that square.
+- If two rows can only use the same two columns, each needs one of them. Cross out the squares in those columns in every other row. The same reasoning works for three rows and three columns, and for groups of colored regions.
+
+**Hint** explains one move without changing your marks. Circles show the squares to consider. Dashed outlines show where to act. When a hint rules out several squares, you can tap or drag to mark them and the remaining outlines stay visible. For a longer deduction, select **See steps** to follow the possible placements and see which rule each one would break.
 
 In Chris’s example board, count rows from the top and columns from the left. The green region is a single square at row 2, column 4, so place its queen there. Cross out the rest of row 2 and column 4. The four squares at rows 1 and 3 in columns 3 and 5 also share a corner with this queen, so cross them out.
 

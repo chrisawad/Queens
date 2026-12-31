@@ -1,6 +1,9 @@
 import { generatePuzzle, type Puzzle } from './puzzle.ts'
 import { createScoring, randomKey, validLeaderboardRun, type LeaderboardRun } from '@chrisawad/leaderboard'
 import { queensRules } from './queensRules.ts'
+import { conflictReason } from './boardRules.ts'
+
+export { hintFor } from './hints.ts'
 
 export { randomKey } from '@chrisawad/leaderboard'
 export const scoring = createScoring<number>(queensRules)
@@ -129,20 +132,6 @@ export function checkpointSession(game: GameSession, elapsedMs: number): void {
   if (game === activeSave && !savedElsewhere('snapshot')) writeSnapshot({ ...game, elapsedMs })
 }
 
-function conflictReason(puzzle: Puzzle, a: number, b: number): string {
-  const rowA = Math.floor(a / puzzle.size)
-  const rowB = Math.floor(b / puzzle.size)
-  const colA = a % puzzle.size
-  const colB = b % puzzle.size
-  if (rowA === rowB) return 'Two queens share a row.'
-  if (colA === colB) return 'Two queens share a column.'
-  if (puzzle.regions[a] === puzzle.regions[b]) return 'Two queens share a color region.'
-  if (Math.abs(rowA - rowB) === 1 && Math.abs(colA - colB) === 1) {
-    return 'Two queens touch at a corner.'
-  }
-  return ''
-}
-
 export function inspect(puzzle: Puzzle, marks: Mark[]) {
   const queens: number[] = []
   const conflicts = new Set<number>()
@@ -160,40 +149,4 @@ export function inspect(puzzle: Puzzle, marks: Mark[]) {
     queens.push(cell)
   })
   return { queens, conflicts, reason, won: queens.length === puzzle.size && conflicts.size === 0 }
-}
-
-export function hintFor(puzzle: Puzzle, marks: Mark[]): { cell: number; text: string } | null {
-  const { queens, conflicts } = inspect(puzzle, marks)
-  const solution = new Set(puzzle.solution)
-  const misplaced = queens.find(cell => conflicts.has(cell) && !solution.has(cell))
-    ?? queens.find(cell => !solution.has(cell))
-  if (misplaced !== undefined) {
-    const partner = queens.find(cell => cell !== misplaced && conflictReason(puzzle, cell, misplaced))
-    const explanation = partner === undefined
-      ? 'This queen leaves the puzzle without a solution.'
-      : conflictReason(puzzle, partner, misplaced)
-    return { cell: misplaced, text: explanation + ' Clear the highlighted queen.' }
-  }
-  const crossed = puzzle.solution.find(cell => marks[cell] === 'x')
-  if (crossed !== undefined) {
-    return { cell: crossed, text: 'The highlighted X rules out a square needed for a queen. Tap it to place her.' }
-  }
-  const remaining = puzzle.solution.filter(cell => marks[cell] !== 'queen')
-  if (!remaining.length) return null
-  const candidates = marks.flatMap((mark, cell) =>
-    mark === 'empty' && queens.every(other => !conflictReason(puzzle, cell, other)) ? [cell] : [])
-  const groups: { name: string; id: (cell: number) => number }[] = [
-    { name: 'region', id: cell => puzzle.regions[cell]! },
-    { name: 'row', id: cell => Math.floor(cell / puzzle.size) },
-    { name: 'column', id: cell => cell % puzzle.size },
-  ]
-  for (const { name, id } of groups) {
-    const counts = Array<number>(puzzle.size).fill(0)
-    candidates.forEach(cell => { counts[id(cell)]!++ })
-    const forced = remaining.find(cell => counts[id(cell)] === 1)
-    if (forced !== undefined) {
-      return { cell: forced, text: 'Only the highlighted square is available for a queen in this ' + name + '.' }
-    }
-  }
-  return { cell: remaining[0]!, text: 'A queen belongs in the highlighted square. Once placed, she rules out the rest of her row, column, and region.' }
 }

@@ -4,26 +4,15 @@ import { Crown, Icon } from './Icons'
 import type { Puzzle } from './puzzle'
 import type { Mark } from './session'
 import { useCrossOutDrag } from './useCrossOutDrag'
-
-export const colors = [
-  ['Lilac', 'color-mix(in srgb, var(--violet) 43%, var(--cream))'],
-  ['Rose', 'color-mix(in srgb, var(--coral) 55%, var(--cream))'],
-  ['Marigold', 'color-mix(in srgb, var(--yellow) 55%, var(--cream))'],
-  ['Mint', 'color-mix(in srgb, var(--mint) 48%, var(--cream))'],
-  ['Sky', 'color-mix(in srgb, var(--sky) 47%, var(--cream))'],
-  ['Apricot', 'color-mix(in srgb, var(--honey) 78%, var(--coral))'],
-  ['Pearl', '#d5cbdc'],
-] as const
-export const regionColors = colors.map(([, color]) => color)
-
-export function regionKey(region: number) { return String.fromCharCode(65 + region) }
+import { colors, regionKey } from './boardRules'
+import type { Hint } from './hints'
 
 interface GameBoardProps {
   showLetters: boolean
   puzzle: Puzzle
   marks: readonly Mark[]
   conflicts: ReadonlySet<number>
-  hintedCell?: number
+  hint: Hint | null
   finished: boolean
   choosing: boolean
   disabled: boolean
@@ -51,7 +40,7 @@ function boardRows({ size, regions }: Puzzle) {
   }))
 }
 
-export function GameBoard({ puzzle, showLetters, marks, conflicts, hintedCell, finished, choosing, disabled,
+export function GameBoard({ puzzle, showLetters, marks, conflicts, hint, finished, choosing, disabled,
   label, onCycle, onCrossOut }: GameBoardProps) {
   const board = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
@@ -88,11 +77,16 @@ export function GameBoard({ puzzle, showLetters, marks, conflicts, hintedCell, f
       {row.map(({ cell, region, first, location, style }) => {
         const mark = marks[cell] === 'empty' && preview?.has(cell) ? 'x' : marks[cell]
         const conflict = conflicts.has(cell)
+        const action = hint?.targets.includes(cell) ? hint.action : undefined
+        const source = hint?.sources.includes(cell)
+        const cue = action === 'exclude' ? ', hint: cross out' : action === 'place' ? ', hint: place a queen' :
+          action === 'remove' ? ', hint: clear queen' : source && mark === 'empty' ? ', hint: possible position' : ''
         return <div key={cell} role="gridcell" style={{ display: 'contents' }}>
           <button type="button" className="cell" style={style} tabIndex={active === cell ? 0 : -1}
-            data-index={cell} data-region={region} data-mark={mark} data-hinted={cell === hintedCell || undefined}
+            data-index={cell} data-region={region} data-mark={mark} data-hinted={cell === hint?.cell || undefined}
+            data-hint-action={action} data-hint-source={source || undefined}
             aria-invalid={conflict || undefined} aria-disabled={finished || undefined}
-            aria-label={`${location}, ${mark === 'x' ? 'X mark' : mark}${conflict ? ', conflict' : ''}`}
+            aria-label={`${location}, ${mark === 'x' ? 'X mark' : mark}${conflict ? ', conflict' : ''}${cue}`}
             onFocus={() => setActive(cell)} onKeyDown={navigate} onClick={() => { if (!locked) onCycle(cell) }}>
             {showLetters && first && <span className="region-key" aria-hidden="true">{regionKey(region)}</span>}
             {mark === 'queen' ? <Crown /> : mark === 'x' ? <Icon name="cross" /> : null}

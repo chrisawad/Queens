@@ -240,6 +240,72 @@ test('row, column, region and touching queens show conflicts while longer diagon
   }
 })
 
+test('paired rows show the evidence and keep outstanding exclusions visible through taps', async t => {
+  const { page } = await openGame(t, { viewport: { width: 412, height: 860 } })
+  await page.evaluate(() => {
+    const rows = ['.....x.', '.x...x.', '.xx.xxx', 'xxxxxQx', '....xxx', '.xx.xxx', '.....xx']
+    const marks = Array.from(rows.join(''), c => c === 'Q' ? 'queen' : c === 'x' ? 'x' : 'empty')
+    localStorage.setItem('queens.session.v1', JSON.stringify({
+      seed: 1472222626, number: 2440, marks, history: [], elapsedMs: 92000, finished: false,
+    }))
+  })
+  await page.reload()
+  await button(page, 'Hint').click()
+  assert.match(await page.locator('.hint-note').innerText(), /Rows 3 and 6 can only use columns 1 and 4/)
+  const sources = page.locator('[data-hint-source="true"]')
+  const targets = page.locator('[data-hint-action="exclude"]')
+  assert.equal(await sources.count(), 4)
+  assert.equal(await targets.count(), 8)
+  assert.equal(await page.locator('[data-mark="queen"]').count(), 1)
+  await screenshot(page, 'paired-columns-hint')
+  for (let left = 8; left; left--) {
+    await targets.first().click()
+    await page.waitForFunction(n => document.querySelectorAll('[data-hint-action="exclude"]').length === n, left - 1)
+  }
+  assert.equal(await sources.count(), 0)
+  assert.equal(await page.locator('.hint-note').count(), 0)
+})
+
+test('a three-region hint leaves the short landscape board and all controls in view', async t => {
+  const { page } = await openGame(t, { viewport: { width: 568, height: 320 } })
+  await page.evaluate(() => localStorage.setItem('queens.session.v1', JSON.stringify({
+    seed: 7, number: 7, marks: Array(49).fill('empty'), history: [], elapsedMs: 0, finished: false,
+  })))
+  await page.reload()
+  await button(page, 'Hint').click()
+  await page.getByText(/Lilac, Rose and Marigold regions/).waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  await assertStatusAboveActions(page)
+  for (const name of ['Undo', 'Hint', 'Reset']) await screenTarget(button(page, name), 568, 320)
+  assert.equal(await page.evaluate(() => document.body.scrollHeight), 320)
+})
+
+test('a wrong queen explains every branch without changing any marks', async t => {
+  const { page } = await openGame(t)
+  await page.evaluate(() => {
+    const marks = Array(49).fill('empty')
+    marks[2] = 'queen'
+    localStorage.setItem('queens.session.v1', JSON.stringify({
+      seed: 3, number: 3, marks, history: [], elapsedMs: 1000, finished: false,
+    }))
+  })
+  await page.reload()
+  await button(page, 'Hint').click()
+  await button(page, 'See steps').click()
+  const dialog = page.getByRole('dialog', { name: 'Why this square?' })
+  await dialog.waitFor()
+  assert.match(await dialog.innerText(), /row 1, column 3/)
+  const trials = dialog.locator('details')
+  assert.equal(await trials.count(), 2)
+  for (const trial of await trials.all()) {
+    await trial.locator('summary').click()
+    await trial.locator('.hint-blocked').waitFor()
+  }
+  await button(dialog, 'Back to board').click()
+  await waitMark(page, 2, 'queen')
+  assert.equal(await page.locator('[data-hint-action="remove"]').count(), 1)
+})
+
 test('hints preserve marks, reset preserves the board, and replacing a game requires confirmation', async t => {
   const { page } = await openGame(t)
   const original = await regions(page)

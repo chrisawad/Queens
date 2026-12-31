@@ -1,7 +1,9 @@
 import { lazy, Suspense, type CSSProperties } from 'react'
 import { Crown, Icon } from './Icons'
 import { GameChrome, WinCelebration } from './GameChrome'
-import { GameBoard, colors, regionColors, regionKey } from './GameBoard'
+import { GameBoard } from './GameBoard'
+import { colors, regionColors, regionKey } from './boardRules'
+import { HintSteps } from './HintSteps'
 import { GameClock } from './GameClock'
 import { checkpointSession, savedElsewhere } from './session'
 import { ModePicker, OpeningScoreDialog, ScoreDialog } from './RankedPlay'
@@ -107,7 +109,7 @@ export default function App() {
         </div>
         <div className={'board-frame' + (position.won ? ' complete' : '')}>
           <GameBoard key={game.number + ':' + game.seed} puzzle={puzzle} showLetters={regionLetters} marks={game.marks}
-            conflicts={position.conflicts} hintedCell={hint?.cell} finished={game.finished}
+            conflicts={position.conflicts} hint={hint} finished={game.finished}
             choosing={!!choosing} disabled={!!modal || chromeOpen}
             label={isReplay ? 'Practice replay' : 'Board ' + boardNumber}
             onCycle={cell => send({ type: 'cycle', cell, elapsedMs: currentTime.current() })}
@@ -117,7 +119,9 @@ export default function App() {
             leaderboardFirst={leaderboardFirst} onLeaderboardFirstChange={changeLeaderboardFirst} />}
         </div>
         <div className={'board-note' + (hint ? ' hint-note' : position.reason ? ' conflict-note' : '')} role={promotionFailed ? 'alert' : 'status'}>
-          {hint ? <><Icon name="hint" /><span>{hint.text}</span></> : position.reason ? <><Icon name="help" /><span>{position.reason}</span></> :
+          {hint ? <><Icon name="hint" /><span>{hint.text}
+            {hint.proof && <> <button className="hint-steps-link" aria-haspopup="dialog" onClick={() => open('reason')}>See steps</button></>}
+          </span></> : position.reason ? <><Icon name="help" /><span>{position.reason}</span></> :
             promotionFailed ? <span>{promotion}</span> :
             position.won ? <><Icon name="check" /><span>All seven queens are in place.</span></> :
             queueCaughtUp && !game.history.length ? <span>Ranked queue caught up. Playing Standard.</span> :
@@ -176,7 +180,7 @@ export default function App() {
         onNextBoard={isGameStandings && game.finished ? () => open('new') : undefined}
         fromHistory={!sharedBoard && Boolean(historyBoard)} close={closeScores} showHistory={showScoreHistory} />}
     <dialog ref={dialog} aria-labelledby="dialog-title" aria-describedby={modal === 'help' ? undefined : 'dialog-description'} onClose={close}>
-      {modal === 'help' ? <>
+      {modal === 'reason' && hint?.proof ? <HintSteps hint={hint} puzzle={puzzle} /> : modal === 'help' ? <>
         <span className="dialog-seal"><Crown gold /></span><h1 id="dialog-title">How to play</h1><RuleList />
         <h2>Mark a square</h2>
         <div className="tap-sequence">
